@@ -1,0 +1,103 @@
+[project]
+name = "printquote-3d"
+version = "1.0.0"
+description = "Cross-platform 3D Print Cost Calculator & Quote Generator with GST support and PDF export"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+    { name = "Precision 3D Labs", email = "quotes@precision3dlabs.in" }
+]
+dependencies = [
+    "flet==1.2.1",
+    "flet-charts==1.2.1",
+    "fpdf2==2.9.0",
+    "Pillow==13.0.0",
+    "platformdirs==4.16.0",
+    "fonts==0.1.0",
+    "font-roboto==0.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "flet[all]==1.2.1",
+    "pytest==9.2.0",
+]
+
+[tool.flet]
+org = "in.precision3dlabs"
+product = "PrintQuote 3D"
+company = "Precision 3D Labs"
+copyright = "Copyright (C) 2026 Precision 3D Labs"
+build_number = 1
+
+[tool.flet.app]
+path = "."
+module = "main"
+exclude = [
+    ".venv",
+    ".git",
+    ".pytest_cache",
+    "__pycache__",
+    "build",
+    "dist",
+    "tests",
+    "scripts",
+    "signing",
+    "*.pyc",
+    "*.pyo",
+]
+
+[tool.flet.compile]
+app = true
+packages = false
+cleanup = true
+
+[tool.flet.splash]
+color = "#0F172A"
+dark_color = "#0F172A"
+android = true
+ios = true
+web = true
+
+[tool.flet.windows]
+# Built via: flet build windows
+# Code signing via scripts/build_windows.ps1 (Authenticode .pfx / EV token)
+
+[tool.flet.macos]
+# Built via: flet build macos
+# Signed & notarized via scripts/build_all.sh --target macos
+entitlements = "assets/macos/entitlements.plist"
+
+[tool.flet.macos.info]
+CFBundleDisplayName = "PrintQuote 3D"
+LSApplicationCategoryType = "public.app-category.business"
+NSHighResolutionCapable = true
+
+[tool.flet.linux]
+# Built via: flet build linux
+# Packaged into .deb / AppImage via scripts/build_all.sh --target linux
+
+[tool.flet.android]
+# Built via: flet build apk / flet build aab
+split_per_abi = false
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+
+[tool.flet.ios]
+# Built via: flet build ipa
+# Replace with your Apple Developer Team ID or override via --ios-team-id
+team_id = "YOUR_APPLE_TEAM_ID"
+export_method = "app-store"
+
+[tool.flet.ios.info]
+CFBundleDisplayName = "PrintQuote 3D"
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+NSPhotoLibraryUsageDescription = "Select a company logo image to display on generated PDF quotes."
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

@@ -1,0 +1,9 @@
+# Copy this file to signing/key.properties (NEVER commit real secrets to Git!)
+# Generate a keystore first:
+#   keytool -genkey -v -keystore signing/printquote-release.jks -storetype JKS \
+#           -keyalg RSA -keysize 2048 -validity 10000 -alias printquote_release
+
+storeFile=signing/printquote-release.jks
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyAlias=printquote_release
+keyPassword=REPLACE_WITH_KEY_PASSWORD

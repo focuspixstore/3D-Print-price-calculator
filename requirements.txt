@@ -1,0 +1,8 @@
+flet[all]==1.2.1
+flet-charts==1.2.1
+fpdf2==2.9.0
+Pillow==13.0.0
+platformdirs==4.16.0
+fonts==0.1.0
+font-roboto==0.0.1
+pytest==9.2.0

@@ -1,0 +1,35 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Flet & build artifacts
+.flet/
+build/
+dist/
+
+# Editor & agent metadata
+.agents/
+.gemini/
+.vscode/
+.idea/
+
+# Local data & exports
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.pdf
+
+# Code-signing secrets (keep *.example templates only)
+signing/key.properties
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.cer
+*.mobileprovision
+assets/ios/ExportOptions.plist

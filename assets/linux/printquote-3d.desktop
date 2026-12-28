@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PrintQuote 3D
+GenericName=3D Print Cost Calculator & Quote Generator
+Comment=Calculate 3D printing production costs, profit margins, Indian GST, and export print-ready PDF quotes
+Exec=/usr/lib/printquote-3d/printquote_3d %U
+Icon=printquote-3d
+Terminal=false
+Categories=Office;Finance;Utility;Engineering;
+Keywords=3D Printing;Calculator;Quote;GST;Invoice;Bambu Lab;Filament;
+StartupWMClass=printquote_3d
