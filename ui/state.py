@@ -1,4 +1,4 @@
-"""Application controller coordinating repositories, dialogs, PDF export, and navigation."""
+"""Application controller coordinating repositories, dialogs, PDF/Excel/JSON export, and navigation."""
 
 from __future__ import annotations
 
@@ -23,11 +23,18 @@ from database.repositories import (
 from database.storage import get_exports_dir, get_logos_dir
 from models.entities import (
     BusinessProfile,
-    CalculationInput,
-    CostBreakdown,
+    ProjectBreakdown,
+    ProjectInput,
     QuoteRecord,
 )
-from services.pdf_service import generate_quote_pdf
+from services.export_service import (
+    export_quote_to_excel,
+    export_quote_to_json,
+    export_quotes_history_to_excel,
+    export_quotes_history_to_json,
+)
+from services.pdf_service import generate_project_quote_pdf
+from services.pricing_service import calculate_project_breakdown
 
 
 class AppController:
@@ -78,72 +85,194 @@ class AppController:
     def get_business_profile(self) -> BusinessProfile:
         return self.settings.get_business_profile()
 
+    @staticmethod
+    def parse_quote_project(quote: QuoteRecord) -> tuple[ProjectInput, ProjectBreakdown]:
+        """Parse either a v2 multi-job quote or legacy v1 single-job quote into Project objects."""
+        raw_inputs = json.loads(quote.inputs_json)
+        project_input = ProjectInput.from_dict(raw_inputs)
+        project_breakdown = calculate_project_breakdown(project_input)
+        return project_input, project_breakdown
+
+    def _safe_stem(self, quote_number: str) -> str:
+        return "".join(c if c.isalnum() or c in "-_" else "_" for c in quote_number) or "quote"
+
     def build_pdf_for_quote(
         self,
         quote: QuoteRecord,
-        calc_input: CalculationInput | None = None,
-        breakdown: CostBreakdown | None = None,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
         dest_path: Path | None = None,
     ) -> Path:
         """Generate a print-ready PDF file for a QuoteRecord and return its path."""
-        ci = calc_input or CalculationInput.from_dict(json.loads(quote.inputs_json))
-        bd = breakdown or CostBreakdown.from_dict(json.loads(quote.breakdown_json))
+        if project_input is None or project_breakdown is None:
+            project_input, project_breakdown = self.parse_quote_project(quote)
         business = self.get_business_profile()
-
         if dest_path is None:
-            safe_num = "".join(c if c.isalnum() or c in "-_" else "_" for c in quote.quote_number)
-            dest_path = get_exports_dir() / f"{safe_num}.pdf"
-
-        return generate_quote_pdf(
+            dest_path = get_exports_dir() / f"{self._safe_stem(quote.quote_number)}.pdf"
+        return generate_project_quote_pdf(
             output_path=dest_path,
             quote=quote,
-            calc_input=ci,
-            breakdown=bd,
+            project_input=project_input,
+            project_breakdown=project_breakdown,
             business=business,
         )
+
+    def build_excel_for_quote(
+        self,
+        quote: QuoteRecord,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
+        dest_path: Path | None = None,
+        include_detailed_breakup: bool | None = None,
+    ) -> Path:
+        """Generate a formatted Excel (.xlsx) workbook for a QuoteRecord."""
+        if project_input is None or project_breakdown is None:
+            project_input, project_breakdown = self.parse_quote_project(quote)
+        business = self.get_business_profile()
+        if dest_path is None:
+            dest_path = get_exports_dir() / f"{self._safe_stem(quote.quote_number)}.xlsx"
+        return export_quote_to_excel(
+            output_path=dest_path,
+            quote=quote,
+            project_input=project_input,
+            project_breakdown=project_breakdown,
+            business=business,
+            include_detailed_breakup=include_detailed_breakup,
+        )
+
+    def build_json_for_quote(
+        self,
+        quote: QuoteRecord,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
+        dest_path: Path | None = None,
+        include_detailed_breakup: bool | None = None,
+    ) -> Path:
+        """Generate a structured JSON export for a QuoteRecord."""
+        if project_input is None or project_breakdown is None:
+            project_input, project_breakdown = self.parse_quote_project(quote)
+        business = self.get_business_profile()
+        if dest_path is None:
+            dest_path = get_exports_dir() / f"{self._safe_stem(quote.quote_number)}.json"
+        return export_quote_to_json(
+            output_path=dest_path,
+            quote=quote,
+            project_input=project_input,
+            project_breakdown=project_breakdown,
+            business=business,
+            include_detailed_breakup=include_detailed_breakup,
+        )
+
+    async def _save_file_with_dialog(
+        self,
+        temp_file: Path,
+        dialog_title: str,
+        default_name: str,
+        extension: str,
+        label: str,
+    ) -> Path | None:
+        try:
+            raw_bytes = temp_file.read_bytes()
+            saved_path = await self.file_picker.save_file(
+                dialog_title=dialog_title,
+                file_name=default_name,
+                allowed_extensions=[extension],
+                src_bytes=raw_bytes,
+            )
+            if saved_path:
+                dest = Path(saved_path)
+                if dest.suffix.lower() != f".{extension}":
+                    dest = dest.with_suffix(f".{extension}")
+                if dest.resolve() != temp_file.resolve():
+                    shutil.copy2(temp_file, dest)
+                self.notify(f"{label} exported to {dest}")
+                return dest
+            return None
+        except Exception:
+            self.notify(f"{label} saved to {temp_file}")
+            return temp_file
 
     async def export_pdf_interactive(
         self,
         quote: QuoteRecord,
-        calc_input: CalculationInput | None = None,
-        breakdown: CostBreakdown | None = None,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
     ) -> Path | None:
-        """Save PDF locally using native Save File dialog (desktop) or exports dir (mobile)."""
-        try:
-            temp_pdf = self.build_pdf_for_quote(quote, calc_input, breakdown)
-            pdf_bytes = temp_pdf.read_bytes()
-            default_name = f"{quote.quote_number}.pdf"
+        temp_pdf = self.build_pdf_for_quote(quote, project_input, project_breakdown)
+        return await self._save_file_with_dialog(
+            temp_pdf,
+            "Export PDF Quote",
+            f"{self._safe_stem(quote.quote_number)}.pdf",
+            "pdf",
+            "PDF quote",
+        )
 
-            saved_path = await self.file_picker.save_file(
-                dialog_title="Export PDF Quote",
-                file_name=default_name,
-                allowed_extensions=["pdf"],
-                src_bytes=pdf_bytes,
-            )
-            if saved_path:
-                dest = Path(saved_path)
-                if dest.suffix.lower() != ".pdf":
-                    dest = dest.with_suffix(".pdf")
-                if dest.resolve() != temp_pdf.resolve():
-                    shutil.copy2(temp_pdf, dest)
-                self.notify(f"PDF quote exported to {dest}")
-                return dest
-            # If user cancelled Save As on desktop, keep cache copy silent
-            return None
-        except Exception:
-            # Fallback if running in headless/mobile environment where save_file returns None/errors
-            pdf_path = self.build_pdf_for_quote(quote, calc_input, breakdown)
-            self.notify(f"PDF saved to {pdf_path}")
-            return pdf_path
+    async def export_excel_interactive(
+        self,
+        quote: QuoteRecord,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
+    ) -> Path | None:
+        temp_xlsx = self.build_excel_for_quote(quote, project_input, project_breakdown)
+        return await self._save_file_with_dialog(
+            temp_xlsx,
+            "Export Quote to Excel (.xlsx)",
+            f"{self._safe_stem(quote.quote_number)}.xlsx",
+            "xlsx",
+            "Excel workbook",
+        )
+
+    async def export_json_interactive(
+        self,
+        quote: QuoteRecord,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
+    ) -> Path | None:
+        temp_json = self.build_json_for_quote(quote, project_input, project_breakdown)
+        return await self._save_file_with_dialog(
+            temp_json,
+            "Export Quote to JSON (.json)",
+            f"{self._safe_stem(quote.quote_number)}.json",
+            "json",
+            "JSON data",
+        )
+
+    async def export_history_excel_interactive(self, quotes: list[QuoteRecord]) -> Path | None:
+        temp_xlsx = export_quotes_history_to_excel(
+            get_exports_dir() / "printquote_history.xlsx",
+            quotes,
+            self.get_business_profile(),
+        )
+        return await self._save_file_with_dialog(
+            temp_xlsx,
+            "Export Quote History to Excel",
+            "printquote_history.xlsx",
+            "xlsx",
+            "History Excel report",
+        )
+
+    async def export_history_json_interactive(self, quotes: list[QuoteRecord]) -> Path | None:
+        temp_json = export_quotes_history_to_json(
+            get_exports_dir() / "printquote_history.json",
+            quotes,
+            self.get_business_profile(),
+        )
+        return await self._save_file_with_dialog(
+            temp_json,
+            "Export Quote History to JSON",
+            "printquote_history.json",
+            "json",
+            "History JSON archive",
+        )
 
     async def share_or_print_pdf(
         self,
         quote: QuoteRecord,
-        calc_input: CalculationInput | None = None,
-        breakdown: CostBreakdown | None = None,
+        project_input: ProjectInput | None = None,
+        project_breakdown: ProjectBreakdown | None = None,
     ) -> Path:
         """Trigger native OS share sheet on mobile or open system PDF viewer/print on desktop."""
-        pdf_path = self.build_pdf_for_quote(quote, calc_input, breakdown)
+        pdf_path = self.build_pdf_for_quote(quote, project_input, project_breakdown)
         page_platform = getattr(self.page, "platform", None)
         is_mobile = page_platform in (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS)
 
@@ -161,7 +290,6 @@ class AppController:
                 self.notify(f"Share sheet unavailable ({ex}); saved to {pdf_path}", error=True)
                 return pdf_path
 
-        # Desktop: try native share first or open directly in OS default PDF viewer for printing
         try:
             self.open_file_in_os(pdf_path)
             self.notify(f"Opened {pdf_path.name} in PDF viewer for printing/sharing.")
@@ -201,20 +329,13 @@ class AppController:
         """Export an atomic SQLite backup via native Save File dialog."""
         temp_backup = get_exports_dir() / "printquote3d_backup.db"
         self.db.backup_database(temp_backup)
-        raw_bytes = temp_backup.read_bytes()
-        saved_path = await self.file_picker.save_file(
-            dialog_title="Save Database Backup",
-            file_name="printquote3d_backup.db",
-            allowed_extensions=["db", "sqlite"],
-            src_bytes=raw_bytes,
+        return await self._save_file_with_dialog(
+            temp_backup,
+            "Save Database Backup",
+            "printquote3d_backup.db",
+            "db",
+            "Database backup",
         )
-        if saved_path:
-            dest = Path(saved_path)
-            if dest.resolve() != temp_backup.resolve():
-                shutil.copy2(temp_backup, dest)
-            self.notify(f"Database backed up to {dest}")
-            return dest
-        return None
 
     async def restore_database_interactive(self) -> bool:
         """Pick a SQLite backup file, validate schema, and atomically restore."""

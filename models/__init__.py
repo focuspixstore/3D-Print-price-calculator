@@ -11,6 +11,8 @@ from models.entities import (
     OverheadPreset,
     PricingStrategy,
     PrinterProfile,
+    ProjectBreakdown,
+    ProjectInput,
     QuoteRecord,
     QuoteStatus,
 )
@@ -26,6 +28,8 @@ __all__ = [
     "OverheadPreset",
     "PricingStrategy",
     "PrinterProfile",
+    "ProjectBreakdown",
+    "ProjectInput",
     "QuoteRecord",
     "QuoteStatus",
 ]

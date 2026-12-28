@@ -81,43 +81,73 @@ def test_calculator_save_reload_charts_and_pdf_export(tmp_path: Path, monkeypatc
     assert calc.last_breakdown is not None
     assert calc.last_breakdown.final_quote_price > 0
 
-    # Add a misc item, toggle Markup %, switch to Bar Chart, and set IGST Inclusive
+    # Add a misc item, software overhead, switch to Multiplier, add a 2nd job, apply % & direct Rs. discounts
+    calc.software_hr_tf.value = "25"
+    calc.software_flat_tf.value = "40"
     calc.misc_desc_tf.value = "M4 Threaded Inserts"
     calc.misc_cost_tf.value = "55"
     calc._on_add_misc_item()
     assert len(calc.misc_items) == 1
 
-    calc.strategy_seg.selected = {PricingStrategy.MARKUP.value}
-    calc._on_strategy_change()
+    calc._set_multiplier(2.25)
+    calc.direct_discount_tf.value = "50"
+    calc.quantity_tf.value = "3"
+    calc.bulk_discount_tf.value = "5"
+
+    # Separate shipping address toggle
+    calc.customer_name_tf.value = "Meera Nair"
+    calc.customer_billing_address_tf.value = "Billing Street, Kochi"
+    calc.same_shipping_switch.value = False
+    calc._on_same_shipping_toggle()
+    assert calc.customer_shipping_address_tf.visible is True
+    calc.customer_shipping_address_tf.value = "Warehouse 9, Ernakulam"
+
+    # Add a second job to the same project
+    calc.add_job_to_project()
+    assert len(calc.project_jobs) == 2
+    calc.part_name_tf.value = "Part 2 — Motor Cover"
+    calc.project_discount_pct_tf.value = "5"
+    calc.project_direct_discount_tf.value = "100"
+
+    # Switch between Inline Item Table and Detailed Breakup + Bar Chart
+    calc.summary_mode_seg.selected = {"breakup"}
+    calc._on_summary_mode_change()
     calc.chart_toggle_seg.selected = {"bar"}
     calc._on_chart_mode_change()
     calc.gst_type_seg.selected = {GstType.IGST.value}
     calc.gst_mode_seg.selected = {GstMode.INCLUSIVE.value}
-    calc.quantity_tf.value = "3"
-    calc.bulk_discount_tf.value = "5"
     bd = calc.recalculate(update_ui=False)
     assert bd is not None
-    assert bd.quantity == 3
-    assert bd.igst_amount > 0
+    assert calc.last_project_breakdown is not None
+    assert calc.last_project_breakdown.total_jobs_count == 2
+    assert calc.last_project_breakdown.total_software_overhead_cost > 0
+    assert calc.last_project_breakdown.igst_amount > 0
 
-    # Save quote and verify History view picks it up
+    # Save multi-job quote and verify History view picks it up
     saved = calc.save_current_quote()
     assert saved is not None
+    assert saved.job_count == 2
+    assert saved.customer_shipping_address == "Warehouse 9, Ernakulam"
     history.refresh(update_ui=False)
     assert len(ctrl.quotes.list_all()) == 1
 
-    # Reload into calculator and verify fields restored
+    # Reload into calculator and verify both jobs & shipping address restored
     calc.load_quote(saved)
-    assert calc.quantity_tf.value == "3"
-    assert len(calc.misc_items) == 1
+    assert len(calc.project_jobs) == 2
+    assert calc.customer_shipping_address_tf.value == "Warehouse 9, Ernakulam"
 
-    # Generate PDF directly through controller
+    # Generate PDF, Excel, and JSON directly through controller
     pdf_path = ctrl.build_pdf_for_quote(saved)
-    assert pdf_path.is_file()
-    assert pdf_path.read_bytes().startswith(b"%PDF-")
+    xlsx_path = ctrl.build_excel_for_quote(saved)
+    json_path = ctrl.build_json_for_quote(saved)
+    assert pdf_path.is_file() and pdf_path.read_bytes().startswith(b"%PDF-")
+    assert xlsx_path.is_file() and xlsx_path.stat().st_size > 1000
+    assert json_path.is_file() and '"line_items"' in json_path.read_text(encoding="utf-8")
 
     # Verify Settings save round-trip
     settings.company_name_tf.value = "NextGen 3D Studio"
+    settings.software_hr_tf.value = "30"
     settings._on_save_settings()
     assert ctrl.get_business_profile().company_name == "NextGen 3D Studio"
+    assert ctrl.settings.get("software_overhead_per_hour") == "30.00"
     profiles.refresh(update_ui=False)

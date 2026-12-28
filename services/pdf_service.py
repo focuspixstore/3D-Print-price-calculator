@@ -1,4 +1,6 @@
-"""Clean, print-ready A4 PDF Quote generator with full Unicode INR (₹) support."""
+"""Clean, print-ready A4 PDF Quote generator supporting multi-job inline item tables,
+optional customer Bill-To / Ship-To addresses, direct & % discounts, software overhead,
+and full Unicode INR (₹) rendering."""
 
 from __future__ import annotations
 
@@ -13,9 +15,15 @@ from models.entities import (
     CostBreakdown,
     GstMode,
     GstType,
+    ProjectBreakdown,
+    ProjectInput,
     QuoteRecord,
 )
-from services.pricing_service import format_inr, number_to_indian_words
+from services.pricing_service import (
+    calculate_project_breakdown,
+    format_inr,
+    number_to_indian_words,
+)
 
 
 def _resolve_unicode_fonts() -> dict[str, str] | None:
@@ -68,6 +76,7 @@ def _safe_text(text: str, unicode_ready: bool) -> str:
         .replace("—", "-")
         .replace("±", "+/-")
         .replace("°", " deg ")
+        .replace("×", "x")
         .encode("latin-1", "replace")
         .decode("latin-1")
     )
@@ -80,7 +89,35 @@ def generate_quote_pdf(
     breakdown: CostBreakdown,
     business: BusinessProfile,
 ) -> Path:
-    """Generate a clean, professional A4 PDF quote and return its path."""
+    """Backward-compatible single-job wrapper delegating to generate_project_quote_pdf."""
+    project_input = ProjectInput(
+        project_name=quote.part_name or calc_input.part_name,
+        jobs=[calc_input],
+        project_discount_percent=0.0,
+        project_direct_discount=0.0,
+        gst_mode=calc_input.gst_mode,
+        gst_type=calc_input.gst_type,
+        gst_rate_percent=calc_input.gst_rate_percent,
+        hide_detailed_breakup=not calc_input.show_breakdown_on_pdf,
+    )
+    project_breakdown = calculate_project_breakdown(project_input)
+    return generate_project_quote_pdf(
+        output_path=output_path,
+        quote=quote,
+        project_input=project_input,
+        project_breakdown=project_breakdown,
+        business=business,
+    )
+
+
+def generate_project_quote_pdf(
+    output_path: Path | str,
+    quote: QuoteRecord,
+    project_input: ProjectInput,
+    project_breakdown: ProjectBreakdown,
+    business: BusinessProfile,
+) -> Path:
+    """Generate a clean, professional A4 PDF quote supporting multi-job inline tables."""
     dest = Path(output_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -181,174 +218,236 @@ def generate_quote_pdf(
     pdf.ln(5)
 
     # ------------------------------------------------------------------
-    # 2. CUSTOMER ("BILL TO") & JOB METADATA
+    # 2. OPTIONAL CUSTOMER DETAILS (SEPARATE BILLING & SHIPPING ADDRESS)
     # ------------------------------------------------------------------
+    billing_addr = (quote.customer_address or "").strip()
+    shipping_addr = (quote.customer_shipping_address or "").strip()
+    has_separate_shipping = bool(shipping_addr and shipping_addr != billing_addr)
+    has_any_customer = any(
+        [
+            quote.customer_name.strip(),
+            quote.customer_company.strip(),
+            billing_addr,
+            shipping_addr,
+            quote.customer_phone.strip(),
+            quote.customer_email.strip(),
+            quote.customer_gstin.strip(),
+        ]
+    )
+
     section_y = pdf.get_y()
-    pdf.set_fill_color(248, 250, 252)
-    pdf.set_draw_color(226, 232, 240)
-    pdf.rect(14, section_y, 182, 26, style="FD")
-
-    pdf.set_xy(17, section_y + 2.5)
-    pdf.set_font(font_family, "B", 8.5)
-    pdf.set_text_color(13, 148, 136)
-    pdf.cell(92, 4.5, t("QUOTATION FOR"))
-    pdf.set_xy(114, section_y + 2.5)
-    pdf.cell(78, 4.5, t("PRODUCTION & TAX SUMMARY"))
-
-    pdf.set_xy(17, section_y + 7.5)
-    pdf.set_font(font_family, "B", 9.5)
-    pdf.set_text_color(15, 23, 42)
-    cust_primary = quote.customer_name or quote.customer_company or "Valued Customer"
-    if quote.customer_name and quote.customer_company:
-        cust_primary = f"{quote.customer_name} ({quote.customer_company})"
-    pdf.cell(92, 4.8, t(cust_primary))
-
-    pdf.set_font(font_family, "", 8.2)
-    pdf.set_text_color(71, 85, 105)
-    cust_details: list[str] = []
-    if quote.customer_address:
-        cust_details.append(quote.customer_address)
-    c_contact = " | ".join(b for b in [quote.customer_phone, quote.customer_email] if b)
-    if c_contact:
-        cust_details.append(c_contact)
-    if quote.customer_gstin:
-        cust_details.append(f"Customer GSTIN: {quote.customer_gstin}")
-    if not cust_details:
-        cust_details.append("Standard Walk-in / Direct Quote")
-
-    cy = section_y + 12.5
-    for line in cust_details[:3]:
-        pdf.set_xy(17, cy)
-        pdf.cell(92, 4.2, t(line[:70]))
-        cy += 4.2
-
-    # Right side: Printer / Material / Tax type
     tax_scheme = (
-        f"Intra-State (CGST {breakdown.cgst_rate_percent:g}% + SGST {breakdown.sgst_rate_percent:g}%)"
-        if breakdown.gst_type == GstType.CGST_SGST.value
-        else f"Inter-State (IGST {breakdown.igst_rate_percent:g}%)"
+        f"Intra-State (CGST {project_breakdown.cgst_rate_percent:g}% + SGST {project_breakdown.sgst_rate_percent:g}%)"
+        if project_breakdown.gst_type == GstType.CGST_SGST.value
+        else f"Inter-State (IGST {project_breakdown.igst_rate_percent:g}%)"
     )
     gst_mode_label = (
-        "GST Exclusive" if breakdown.gst_mode == GstMode.EXCLUSIVE.value else "GST Inclusive"
+        "GST Exclusive" if project_breakdown.gst_mode == GstMode.EXCLUSIVE.value else "GST Inclusive"
     )
-    job_meta = [
-        f"Printer: {quote.printer_name}",
-        f"Material: {quote.filament_name}",
-        f"Tax Mode: {tax_scheme} • {gst_mode_label}",
-    ]
-    jy = section_y + 7.8
-    for line in job_meta:
-        pdf.set_xy(114, jy)
-        pdf.set_font(font_family, "", 8.2)
-        pdf.set_text_color(51, 65, 85)
-        pdf.cell(80, 4.8, t(line[:62]))
-        jy += 5.0
 
-    pdf.set_y(section_y + 31)
+    if has_any_customer:
+        box_h = 30 if has_separate_shipping else 26
+        pdf.set_fill_color(248, 250, 252)
+        pdf.set_draw_color(226, 232, 240)
+        pdf.rect(14, section_y, 182, box_h, style="FD")
+
+        # Left column: Bill To
+        pdf.set_xy(17, section_y + 2.5)
+        pdf.set_font(font_family, "B", 8.5)
+        pdf.set_text_color(13, 148, 136)
+        pdf.cell(88, 4.5, t("BILL TO"))
+
+        cust_primary = quote.customer_name or quote.customer_company or "Customer"
+        if quote.customer_name and quote.customer_company:
+            cust_primary = f"{quote.customer_name} ({quote.customer_company})"
+        pdf.set_xy(17, section_y + 7.2)
+        pdf.set_font(font_family, "B", 9.2)
+        pdf.set_text_color(15, 23, 42)
+        pdf.cell(88, 4.5, t(cust_primary[:58]))
+
+        pdf.set_font(font_family, "", 8.0)
+        pdf.set_text_color(71, 85, 105)
+        bill_lines: list[str] = []
+        if billing_addr:
+            bill_lines.append(billing_addr.replace("\n", ", "))
+        c_contact = " | ".join(
+            b for b in [f"Mob: {quote.customer_phone}" if quote.customer_phone else "", quote.customer_email] if b
+        )
+        if c_contact:
+            bill_lines.append(c_contact)
+        if quote.customer_gstin:
+            bill_lines.append(f"GSTIN: {quote.customer_gstin}")
+        cy = section_y + 12.0
+        for line in bill_lines[:3]:
+            pdf.set_xy(17, cy)
+            pdf.cell(88, 4.2, t(line[:64]))
+            cy += 4.2
+
+        # Right column: Ship To (if separate) + Project & Tax Summary
+        pdf.set_xy(110, section_y + 2.5)
+        pdf.set_font(font_family, "B", 8.5)
+        pdf.set_text_color(13, 148, 136)
+        pdf.cell(82, 4.5, t("SHIP TO & TAX DETAILS" if has_separate_shipping else "PROJECT & TAX SUMMARY"))
+
+        ry = section_y + 7.2
+        pdf.set_font(font_family, "", 8.0)
+        pdf.set_text_color(51, 65, 85)
+        if has_separate_shipping:
+            pdf.set_xy(110, ry)
+            pdf.multi_cell(82, 4.0, t(shipping_addr.replace("\n", ", ")[:110]))
+            ry = max(pdf.get_y() + 1.0, ry + 8.0)
+        pdf.set_xy(110, ry)
+        pdf.cell(82, 4.3, t(f"Project: {project_input.project_name[:46]} ({project_breakdown.total_jobs_count} job(s))"))
+        pdf.set_xy(110, ry + 4.5)
+        pdf.cell(82, 4.3, t(f"Tax: {tax_scheme} • {gst_mode_label}"))
+
+        pdf.set_y(section_y + box_h + 5)
+    else:
+        # Compact project-only header strip when customer details are omitted
+        pdf.set_fill_color(248, 250, 252)
+        pdf.set_draw_color(226, 232, 240)
+        pdf.rect(14, section_y, 182, 12, style="FD")
+        pdf.set_xy(17, section_y + 3.5)
+        pdf.set_font(font_family, "B", 8.8)
+        pdf.set_text_color(15, 23, 42)
+        pdf.cell(92, 5, t(f"Project: {project_input.project_name[:48]} ({project_breakdown.total_jobs_count} job(s))"))
+        pdf.set_font(font_family, "", 8.2)
+        pdf.set_text_color(71, 85, 105)
+        pdf.cell(84, 5, t(f"{tax_scheme} • {gst_mode_label}"), align="R")
+        pdf.set_y(section_y + 16)
 
     # ------------------------------------------------------------------
-    # 3. COMMERCIAL LINE-ITEM SUMMARY TABLE
+    # 3. INLINE ITEM TABLE (ONE ROW PER JOB IN THE PROJECT)
     # ------------------------------------------------------------------
     pdf.set_font(font_family, "B", 10)
     pdf.set_text_color(15, 23, 42)
-    pdf.cell(0, 6, t("Line-Item Summary"), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, t("Quotation Line Items"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1)
 
-    col_w = [76.0, 20.0, 30.0, 22.0, 34.0]
-    headers = ["Item & Specification", "Qty", "Unit Rate", "Disc %", "Taxable Value"]
+    col_w = [10.0, 82.0, 16.0, 26.0, 18.0, 30.0]
+    headers = ["#", "Item & Specification", "Qty", "Unit Rate", "Disc.", "Line Total"]
     pdf.set_fill_color(15, 23, 42)
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font(font_family, "B", 8.5)
+    pdf.set_font(font_family, "B", 8.3)
     for idx, h in enumerate(headers):
-        align = "L" if idx == 0 else "R"
-        pdf.cell(col_w[idx], 8, t(h), border=0, align=align, fill=True)
+        align = "C" if idx == 0 else ("L" if idx == 1 else "R")
+        pdf.cell(col_w[idx], 7.8, t(h), border=0, align=align, fill=True)
     pdf.ln()
 
-    total_wt = calc_input.part_weight_g + calc_input.support_purge_weight_g
-    time_str = f"{calc_input.print_hours}h {calc_input.print_minutes:02d}m"
-    spec_desc = (
-        f"{quote.part_name}\n"
-        f"Printer: {quote.printer_name} | Filament: {quote.filament_name}\n"
-        f"Est. Material: {total_wt:g}g | Est. Print Time: {time_str}/unit"
-    )
+    for idx, (job_in, jb) in enumerate(zip(project_input.jobs, project_breakdown.job_breakdowns), start=1):
+        # Ensure page space before drawing row
+        if pdf.get_y() > 245:
+            pdf.add_page()
 
-    row_y = pdf.get_y()
-    pdf.set_fill_color(255, 255, 255)
-    pdf.set_draw_color(226, 232, 240)
-    pdf.set_text_color(15, 23, 42)
-    pdf.set_font(font_family, "", 8.5)
+        total_wt = job_in.part_weight_g + job_in.support_purge_weight_g
+        time_str = f"{job_in.print_hours}h {job_in.print_minutes:02d}m"
+        if project_input.hide_detailed_breakup:
+            # Customer-facing concise inline description (hides internal time/weight breakdown)
+            spec_desc = f"{job_in.part_name}\nMaterial: {job_in.filament_name}"
+        else:
+            spec_desc = (
+                f"{job_in.part_name}\n"
+                f"Printer: {job_in.printer_name} | Filament: {job_in.filament_name}\n"
+                f"Est. Material: {total_wt:g}g | Print Time: {time_str}/unit"
+            )
 
-    # Measure multi_cell height cleanly by drawing left cell first
-    pdf.set_xy(14, row_y + 1.5)
-    pdf.multi_cell(col_w[0] - 2, 4.5, t(spec_desc), border=0, align="L")
-    row_end_y = max(pdf.get_y() + 1.5, row_y + 15)
-    row_h = row_end_y - row_y
+        row_y = pdf.get_y()
+        pdf.set_text_color(15, 23, 42)
+        pdf.set_font(font_family, "", 8.3)
 
-    # Draw subtle bottom border & row cells
-    pdf.line(14, row_end_y, 196, row_end_y)
-    pdf.set_xy(14 + col_w[0], row_y + 3)
-    pdf.cell(col_w[1], 5, t(str(breakdown.quantity)), align="R")
-    pdf.cell(col_w[2], 5, money(breakdown.unit_net_sale_price), align="R")
-    disc_txt = f"{breakdown.bulk_discount_percent:g}%" if breakdown.bulk_discount_percent > 0 else "-"
-    pdf.cell(col_w[3], 5, t(disc_txt), align="R")
-    pdf.set_font(font_family, "B", 8.8)
-    pdf.cell(col_w[4], 5, money(breakdown.net_sale_price), align="R")
+        pdf.set_xy(14 + col_w[0], row_y + 1.5)
+        pdf.multi_cell(col_w[1] - 2, 4.2, t(spec_desc), border=0, align="L")
+        row_end_y = max(pdf.get_y() + 1.5, row_y + 11.5)
 
-    pdf.set_y(row_end_y + 5)
+        pdf.set_draw_color(226, 232, 240)
+        pdf.line(14, row_end_y, 196, row_end_y)
+
+        # Row number & numeric cells
+        pdf.set_xy(14, row_y + 2.5)
+        pdf.cell(col_w[0], 5, t(str(idx)), align="C")
+
+        pdf.set_xy(14 + col_w[0] + col_w[1], row_y + 2.5)
+        pdf.cell(col_w[2], 5, t(str(jb.quantity)), align="R")
+
+        unit_disp = (
+            jb.unit_net_sale_price
+            if project_breakdown.gst_mode == GstMode.EXCLUSIVE.value
+            else jb.unit_final_price
+        )
+        line_disp = (
+            jb.net_sale_price
+            if project_breakdown.gst_mode == GstMode.EXCLUSIVE.value
+            else jb.final_quote_price
+        )
+        pdf.cell(col_w[3], 5, money(unit_disp), align="R")
+
+        disc_parts: list[str] = []
+        if jb.bulk_discount_percent > 0:
+            disc_parts.append(f"{jb.bulk_discount_percent:g}%")
+        if jb.direct_discount_amount > 0:
+            disc_parts.append(f"-{money(jb.direct_discount_amount)}")
+        disc_txt = " ".join(disc_parts) if disc_parts else "-"
+        pdf.set_font(font_family, "", 7.6)
+        pdf.cell(col_w[4], 5, t(disc_txt), align="R")
+
+        pdf.set_font(font_family, "B", 8.5)
+        pdf.cell(col_w[5], 5, money(line_disp), align="R")
+        pdf.set_y(row_end_y)
+
+    pdf.ln(5)
 
     # ------------------------------------------------------------------
-    # 4. OPTIONAL ITEMIZED INTERNAL COST BREAKDOWN (TOGGLEABLE)
+    # 4. OPTIONAL INTERNAL DETAILED BREAKUP (HIDDEN WHEN CUSTOMER MODE ON)
     # ------------------------------------------------------------------
-    if calc_input.show_breakdown_on_pdf:
+    if not project_input.hide_detailed_breakup:
+        if pdf.get_y() > 210:
+            pdf.add_page()
         pdf.set_font(font_family, "B", 9.5)
         pdf.set_text_color(13, 148, 136)
         pdf.cell(
             0,
             6,
-            t("Itemized Production Cost Breakdown (Per Unit & Batch)"),
+            t("Detailed Production Cost Breakup (Project Total)"),
             new_x="LMARGIN",
             new_y="NEXT",
         )
         pdf.ln(1)
 
-        b_cols = [96.0, 43.0, 43.0]
+        b_cols = [132.0, 50.0]
         pdf.set_fill_color(241, 245, 249)
         pdf.set_text_color(51, 65, 85)
         pdf.set_font(font_family, "B", 8)
         pdf.cell(b_cols[0], 6.5, t("Cost Component"), fill=True)
-        pdf.cell(b_cols[1], 6.5, t("Per Unit"), align="R", fill=True)
-        pdf.cell(b_cols[2], 6.5, t(f"Batch (x{breakdown.quantity})"), align="R", fill=True)
+        pdf.cell(b_cols[1], 6.5, t("Project Amount"), align="R", fill=True)
         pdf.ln()
 
-        qty = breakdown.quantity
         cost_rows = [
-            ("1. Material (Part + Support/Purge)", breakdown.material_cost),
-            ("2. Electricity Consumption", breakdown.electricity_cost),
-            ("3. Machine Depreciation", breakdown.depreciation_cost),
-            ("4. Printer Maintenance", breakdown.maintenance_cost),
-            ("5. Failure Risk Allowance", breakdown.failure_risk_cost),
-            ("6. Labor & Setup", breakdown.labor_setup_cost),
-            ("7. Post-Processing & Consumables", breakdown.post_processing_cost),
-            ("8. Packaging & Shipping", breakdown.packaging_shipping_cost),
-            ("9. Miscellaneous / Hardware Items", breakdown.other_production_cost),
+            ("1. Material (Part + Support/Purge)", project_breakdown.total_material_cost),
+            ("2. Electricity Consumption", project_breakdown.total_electricity_cost),
+            ("3. Machine Depreciation", project_breakdown.total_depreciation_cost),
+            ("4. Printer Maintenance", project_breakdown.total_maintenance_cost),
+            ("5. Software Overhead (CAD / Slicer / Subscriptions)", project_breakdown.total_software_overhead_cost),
+            ("6. Failure Risk Allowance", project_breakdown.total_failure_risk_cost),
+            ("7. Labor & Setup", project_breakdown.total_labor_setup_cost),
+            ("8. Post-Processing & Consumables", project_breakdown.total_post_processing_cost),
+            ("9. Packaging & Shipping", project_breakdown.total_packaging_shipping_cost),
+            ("10. Miscellaneous / Hardware Items", project_breakdown.total_other_production_cost),
         ]
         pdf.set_font(font_family, "", 8)
         pdf.set_text_color(51, 65, 85)
-        for idx, (label, unit_amt) in enumerate(cost_rows):
+        for idx, (label, amt) in enumerate(cost_rows):
             fill = idx % 2 == 1
             if fill:
                 pdf.set_fill_color(248, 250, 252)
-            pdf.cell(b_cols[0], 5.6, t(label), fill=fill)
-            pdf.cell(b_cols[1], 5.6, money(unit_amt), align="R", fill=fill)
-            pdf.cell(b_cols[2], 5.6, money(unit_amt * qty), align="R", fill=fill)
+            pdf.cell(b_cols[0], 5.4, t(label), fill=fill)
+            pdf.cell(b_cols[1], 5.4, money(amt), align="R", fill=fill)
             pdf.ln()
 
         pdf.set_fill_color(226, 232, 240)
         pdf.set_font(font_family, "B", 8.2)
         pdf.set_text_color(15, 23, 42)
         pdf.cell(b_cols[0], 6.2, t("Base Production Cost"), fill=True)
-        pdf.cell(b_cols[1], 6.2, money(breakdown.unit_base_production_cost), align="R", fill=True)
-        pdf.cell(b_cols[2], 6.2, money(breakdown.batch_base_production_cost), align="R", fill=True)
+        pdf.cell(b_cols[1], 6.2, money(project_breakdown.total_base_production_cost), align="R", fill=True)
         pdf.ln()
 
         pdf.set_font(font_family, "", 8)
@@ -356,42 +455,45 @@ def generate_quote_pdf(
         pdf.cell(
             b_cols[0],
             5.8,
-            t(f"Profit / Margin ({breakdown.effective_margin_percent:.1f}% effective margin)"),
+            t(
+                f"Realized Profit ({project_breakdown.effective_margin_percent:.1f}% margin • "
+                f"{project_breakdown.effective_multiplier:.2f}× multiplier)"
+            ),
         )
-        pdf.cell(b_cols[1], 5.8, money(breakdown.unit_profit), align="R")
-        pdf.cell(b_cols[2], 5.8, money(breakdown.total_profit), align="R")
+        pdf.cell(b_cols[1], 5.8, money(project_breakdown.total_profit), align="R")
         pdf.ln(7)
 
     # ------------------------------------------------------------------
     # 5. TAX BREAKDOWN & GRAND TOTAL BOX
     # ------------------------------------------------------------------
+    if pdf.get_y() > 225:
+        pdf.add_page()
     summary_start_y = pdf.get_y()
-    # Left: Amount in words + notes
+
     pdf.set_xy(14, summary_start_y)
     pdf.set_font(font_family, "B", 8.5)
     pdf.set_text_color(71, 85, 105)
-    pdf.cell(96, 5, t("Amount in Words:"), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(94, 5, t("Amount in Words:"), new_x="LMARGIN", new_y="NEXT")
     pdf.set_x(14)
     pdf.set_font(font_family, "I", 8.5)
     pdf.set_text_color(15, 23, 42)
-    pdf.multi_cell(96, 4.5, t(number_to_indian_words(breakdown.final_quote_price)))
+    pdf.multi_cell(94, 4.5, t(number_to_indian_words(project_breakdown.final_quote_price)))
 
     if quote.notes.strip():
         pdf.ln(2)
         pdf.set_x(14)
         pdf.set_font(font_family, "B", 8.5)
         pdf.set_text_color(71, 85, 105)
-        pdf.cell(96, 4.5, t("Notes:"), new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(94, 4.5, t("Notes:"), new_x="LMARGIN", new_y="NEXT")
         pdf.set_x(14)
         pdf.set_font(font_family, "", 8)
         pdf.set_text_color(51, 65, 85)
-        pdf.multi_cell(96, 4.2, t(quote.notes.strip()))
+        pdf.multi_cell(94, 4.2, t(quote.notes.strip()))
 
     left_end_y = pdf.get_y()
 
-    # Right: Totals & Tax Breakdown
-    tx_x = 116.0
-    tx_label_w = 46.0
+    tx_x = 114.0
+    tx_label_w = 48.0
     tx_val_w = 34.0
     ty = summary_start_y
 
@@ -406,36 +508,55 @@ def generate_quote_pdf(
             pdf.cell(tx_val_w, 8.5, t(f"{value}  "), align="R", fill=True)
             ty += 9.5
         else:
-            pdf.set_font(font_family, "B" if bold else "", 8.6)
+            pdf.set_font(font_family, "B" if bold else "", 8.5)
             pdf.set_text_color(15, 23, 42)
-            pdf.cell(tx_label_w, 6, t(label))
-            pdf.cell(tx_val_w, 6, t(value), align="R")
-            ty += 6.0
+            pdf.cell(tx_label_w, 5.8, t(label))
+            pdf.cell(tx_val_w, 5.8, t(value), align="R")
+            ty += 5.8
 
-    add_total_row("Taxable Subtotal:", money(breakdown.net_sale_price), bold=True)
-    if breakdown.bulk_discount_percent > 0 and breakdown.discount_amount_total > 0:
+    if project_breakdown.project_percent_discount_amount > 0:
         add_total_row(
-            f"Bulk Discount ({breakdown.bulk_discount_percent:g}%):",
-            f"-{money(breakdown.discount_amount_total)}",
+            f"Project Discount ({project_breakdown.project_discount_percent:g}%):",
+            f"-{money(project_breakdown.project_percent_discount_amount)}",
+        )
+    if project_breakdown.project_direct_discount_amount > 0:
+        add_total_row(
+            "Direct Project Discount:",
+            f"-{money(project_breakdown.project_direct_discount_amount)}",
         )
 
-    if breakdown.gst_type == GstType.CGST_SGST.value:
-        add_total_row(f"CGST ({breakdown.cgst_rate_percent:g}%):", money(breakdown.cgst_amount))
-        add_total_row(f"SGST ({breakdown.sgst_rate_percent:g}%):", money(breakdown.sgst_amount))
+    add_total_row("Taxable Subtotal:", money(project_breakdown.net_sale_price), bold=True)
+
+    if project_breakdown.gst_type == GstType.CGST_SGST.value:
+        add_total_row(
+            f"CGST ({project_breakdown.cgst_rate_percent:g}%):",
+            money(project_breakdown.cgst_amount),
+        )
+        add_total_row(
+            f"SGST ({project_breakdown.sgst_rate_percent:g}%):",
+            money(project_breakdown.sgst_amount),
+        )
     else:
-        add_total_row(f"IGST ({breakdown.igst_rate_percent:g}%):", money(breakdown.igst_amount))
+        add_total_row(
+            f"IGST ({project_breakdown.igst_rate_percent:g}%):",
+            money(project_breakdown.igst_amount),
+        )
 
     pdf.set_draw_color(203, 213, 225)
     pdf.line(tx_x, ty, tx_x + tx_label_w + tx_val_w, ty)
     ty += 1.5
-    add_total_row("GRAND TOTAL", money(breakdown.final_quote_price), bold=True, highlight=True)
-    add_total_row("Final Unit Price:", money(breakdown.unit_final_price), bold=False)
+    add_total_row("GRAND TOTAL", money(project_breakdown.final_quote_price), bold=True, highlight=True)
+    if project_breakdown.total_jobs_count == 1 and project_breakdown.total_units_count > 0:
+        unit_final = round(project_breakdown.final_quote_price / project_breakdown.total_units_count, 2)
+        add_total_row("Final Unit Price:", money(unit_final), bold=False)
 
     pdf.set_y(max(left_end_y, ty) + 8)
 
     # ------------------------------------------------------------------
     # 6. TERMS & CONDITIONS AND SIGNATURE
     # ------------------------------------------------------------------
+    if pdf.get_y() > 250:
+        pdf.add_page()
     pdf.set_draw_color(226, 232, 240)
     pdf.line(14, pdf.get_y(), 196, pdf.get_y())
     pdf.ln(3)
@@ -453,7 +574,6 @@ def generate_quote_pdf(
     )
     pdf.multi_cell(125, 4.0, t(terms_text))
 
-    # Signatory block on right
     pdf.set_xy(146, tc_y)
     pdf.set_font(font_family, "B", 8.5)
     pdf.set_text_color(15, 23, 42)

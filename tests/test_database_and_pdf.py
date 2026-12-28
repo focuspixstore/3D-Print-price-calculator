@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from openpyxl import load_workbook
 from PIL import Image
 
 from database.db_manager import DatabaseManager
@@ -23,11 +24,19 @@ from models.entities import (
     GstType,
     MiscCostItem,
     OverheadPreset,
+    PricingStrategy,
     PrinterProfile,
+    ProjectInput,
     QuoteRecord,
 )
-from services.pdf_service import generate_quote_pdf
-from services.pricing_service import calculate_cost_breakdown
+from services.export_service import (
+    export_quote_to_excel,
+    export_quote_to_json,
+    export_quotes_history_to_excel,
+    export_quotes_history_to_json,
+)
+from services.pdf_service import generate_project_quote_pdf, generate_quote_pdf
+from services.pricing_service import calculate_cost_breakdown, calculate_project_breakdown
 
 
 def test_auto_seed_and_idempotency(tmp_path: Path, monkeypatch):
@@ -256,3 +265,119 @@ def test_pdf_quote_generation_with_unicode_inr_logo_and_breakdown_toggle(tmp_pat
         raw = generated.read_bytes()
         assert raw.startswith(b"%PDF-")
         assert len(raw) > 2500
+
+
+def test_multi_job_pdf_excel_json_exports_and_hide_breakup(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PRINTQUOTE_DATA_DIR", str(tmp_path / "data"))
+    db = DatabaseManager()
+    business = SettingsRepository(db).get_business_profile()
+
+    job1 = CalculationInput(
+        part_name="Main Gear Housing",
+        part_weight_g=110.0,
+        print_hours=4,
+        print_minutes=0,
+        software_overhead_per_hour=20.0,
+        pricing_strategy=PricingStrategy.MULTIPLIER.value,
+        profit_multiplier=2.2,
+        quantity=2,
+        direct_discount_amount=50.0,
+    )
+    job2 = CalculationInput(
+        part_name="Sensor Bracket",
+        part_weight_g=35.0,
+        print_hours=1,
+        print_minutes=30,
+        software_overhead_per_hour=20.0,
+        pricing_strategy=PricingStrategy.MARGIN.value,
+        profit_percentage=45.0,
+        quantity=4,
+    )
+
+    for hide_breakup in (True, False):
+        proj_in = ProjectInput(
+            project_name="Automation Kit V2",
+            jobs=[job1, job2],
+            project_discount_percent=5.0,
+            project_direct_discount=100.0,
+            gst_mode=GstMode.EXCLUSIVE.value,
+            gst_type=GstType.CGST_SGST.value,
+            gst_rate_percent=18.0,
+            hide_detailed_breakup=hide_breakup,
+        )
+        pbd = calculate_project_breakdown(proj_in)
+        quote = QuoteRecord(
+            quote_number=f"QT-MULTI-{int(hide_breakup)}",
+            created_at="2026-12-28T14:00:00",
+            updated_at="2026-12-28T14:00:00",
+            valid_until="2027-01-12",
+            status="Draft",
+            customer_name="Vikram Patel",
+            customer_company="Patel Robotics LLP",
+            customer_email="vikram@patelrobotics.in",
+            customer_phone="+91 98200 11223",
+            customer_address="12 MG Road, Bengaluru 560001",
+            customer_shipping_address="Plot 44, Peenya Industrial Area, Bengaluru 560058",
+            customer_gstin="29DDDDD3333D1Z4",
+            part_name=proj_in.project_name,
+            printer_id=1,
+            printer_name="Bambu Lab P2S (+1 more)",
+            filament_id=1,
+            filament_name="2 jobs / mixed materials",
+            quantity=pbd.total_units_count,
+            job_count=pbd.total_jobs_count,
+            bulk_discount_percent=5.0,
+            direct_discount_amount=150.0,
+            inputs_json=json.dumps(proj_in.to_dict()),
+            breakdown_json=json.dumps(pbd.to_dict()),
+            base_production_cost=pbd.total_base_production_cost,
+            net_sale_price=pbd.net_sale_price,
+            gst_rate_percent=18.0,
+            gst_type=GstType.CGST_SGST.value,
+            gst_mode=GstMode.EXCLUSIVE.value,
+            cgst_amount=pbd.cgst_amount,
+            sgst_amount=pbd.sgst_amount,
+            igst_amount=0.0,
+            total_tax_amount=pbd.total_tax_amount,
+            unit_final_price=round(pbd.final_quote_price / pbd.total_units_count, 2),
+            final_quote_price=pbd.final_quote_price,
+        )
+
+        # 1. PDF export
+        pdf_path = generate_project_quote_pdf(
+            tmp_path / f"multi_{int(hide_breakup)}.pdf", quote, proj_in, pbd, business
+        )
+        assert pdf_path.is_file() and pdf_path.read_bytes().startswith(b"%PDF-")
+
+        # 2. Excel export
+        xlsx_path = export_quote_to_excel(
+            tmp_path / f"multi_{int(hide_breakup)}.xlsx", quote, proj_in, pbd, business
+        )
+        wb = load_workbook(xlsx_path)
+        assert "Quote Summary" in wb.sheetnames
+        if hide_breakup:
+            assert "Detailed Cost Breakup" not in wb.sheetnames
+        else:
+            assert "Detailed Cost Breakup" in wb.sheetnames
+        wb.close()
+
+        # 3. JSON export
+        json_path = export_quote_to_json(
+            tmp_path / f"multi_{int(hide_breakup)}.json", quote, proj_in, pbd, business
+        )
+        parsed = json.loads(json_path.read_text(encoding="utf-8"))
+        assert len(parsed["line_items"]) == 2
+        assert parsed["customer"]["billing_address"] != parsed["customer"]["shipping_address"]
+        if hide_breakup:
+            assert "internal_breakup" not in parsed["totals"]
+            assert "cost_breakdown" not in parsed["line_items"][0]
+        else:
+            assert "internal_breakup" in parsed["totals"]
+            assert parsed["totals"]["internal_breakup"]["software_overhead_cost"] == pbd.total_software_overhead_cost
+
+    # 4. Bulk History Excel & JSON exports
+    hist_xlsx = export_quotes_history_to_excel(tmp_path / "hist.xlsx", [quote], business)
+    hist_json = export_quotes_history_to_json(tmp_path / "hist.json", [quote], business)
+    assert hist_xlsx.is_file() and hist_json.is_file()
+    assert json.loads(hist_json.read_text(encoding="utf-8"))["quote_count"] == 1
+

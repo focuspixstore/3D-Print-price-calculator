@@ -266,12 +266,16 @@ class PresetRepository:
 
     @staticmethod
     def _row_to_entity(row) -> OverheadPreset:
+        keys = row.keys()
         return OverheadPreset(
             id=int(row["id"]),
             name=str(row["name"]),
             electricity_rate_per_kwh=float(row["electricity_rate_per_kwh"]),
             labor_rate_per_hour=float(row["labor_rate_per_hour"]),
             post_processing_rate_per_hour=float(row["post_processing_rate_per_hour"]),
+            software_overhead_per_hour=float(row["software_overhead_per_hour"])
+            if "software_overhead_per_hour" in keys
+            else 15.0,
             default_gst_rate=float(row["default_gst_rate"]),
             default_gst_type=str(row["default_gst_type"]),
             default_margin_percent=float(row["default_margin_percent"]),
@@ -301,15 +305,17 @@ class PresetRepository:
                 """
                 INSERT INTO overhead_presets (
                     name, electricity_rate_per_kwh, labor_rate_per_hour,
-                    post_processing_rate_per_hour, default_gst_rate, default_gst_type,
-                    default_margin_percent, is_default, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    post_processing_rate_per_hour, software_overhead_per_hour,
+                    default_gst_rate, default_gst_type, default_margin_percent,
+                    is_default, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     preset.name.strip(),
                     float(preset.electricity_rate_per_kwh),
                     float(preset.labor_rate_per_hour),
                     float(preset.post_processing_rate_per_hour),
+                    float(preset.software_overhead_per_hour),
                     float(preset.default_gst_rate),
                     preset.default_gst_type,
                     float(preset.default_margin_percent),
@@ -330,8 +336,9 @@ class PresetRepository:
                 """
                 UPDATE overhead_presets SET
                     name = ?, electricity_rate_per_kwh = ?, labor_rate_per_hour = ?,
-                    post_processing_rate_per_hour = ?, default_gst_rate = ?,
-                    default_gst_type = ?, default_margin_percent = ?, is_default = ?, notes = ?
+                    post_processing_rate_per_hour = ?, software_overhead_per_hour = ?,
+                    default_gst_rate = ?, default_gst_type = ?, default_margin_percent = ?,
+                    is_default = ?, notes = ?
                 WHERE id = ?
                 """,
                 (
@@ -339,6 +346,7 @@ class PresetRepository:
                     float(preset.electricity_rate_per_kwh),
                     float(preset.labor_rate_per_hour),
                     float(preset.post_processing_rate_per_hour),
+                    float(preset.software_overhead_per_hour),
                     float(preset.default_gst_rate),
                     preset.default_gst_type,
                     float(preset.default_margin_percent),
@@ -363,6 +371,7 @@ class PresetRepository:
             electricity_rate_per_kwh=original.electricity_rate_per_kwh,
             labor_rate_per_hour=original.labor_rate_per_hour,
             post_processing_rate_per_hour=original.post_processing_rate_per_hour,
+            software_overhead_per_hour=original.software_overhead_per_hour,
             default_gst_rate=original.default_gst_rate,
             default_gst_type=original.default_gst_type,
             default_margin_percent=original.default_margin_percent,
@@ -445,6 +454,7 @@ class QuoteRepository:
 
     @staticmethod
     def _row_to_entity(row) -> QuoteRecord:
+        keys = row.keys()
         return QuoteRecord(
             id=int(row["id"]),
             quote_number=str(row["quote_number"]),
@@ -457,6 +467,9 @@ class QuoteRepository:
             customer_email=str(row["customer_email"]),
             customer_phone=str(row["customer_phone"]),
             customer_address=str(row["customer_address"]),
+            customer_shipping_address=str(row["customer_shipping_address"])
+            if "customer_shipping_address" in keys
+            else "",
             customer_gstin=str(row["customer_gstin"]),
             part_name=str(row["part_name"]),
             printer_id=int(row["printer_id"]) if row["printer_id"] is not None else None,
@@ -464,7 +477,11 @@ class QuoteRepository:
             filament_id=int(row["filament_id"]) if row["filament_id"] is not None else None,
             filament_name=str(row["filament_name"]),
             quantity=int(row["quantity"]),
+            job_count=int(row["job_count"]) if "job_count" in keys else 1,
             bulk_discount_percent=float(row["bulk_discount_percent"]),
+            direct_discount_amount=float(row["direct_discount_amount"])
+            if "direct_discount_amount" in keys
+            else 0.0,
             inputs_json=str(row["inputs_json"]),
             breakdown_json=str(row["breakdown_json"]),
             base_production_cost=float(row["base_production_cost"]),
@@ -537,13 +554,14 @@ class QuoteRepository:
                     INSERT INTO quotes (
                         quote_number, created_at, updated_at, valid_until, status,
                         customer_name, customer_company, customer_email, customer_phone,
-                        customer_address, customer_gstin, part_name, printer_id, printer_name,
-                        filament_id, filament_name, quantity, bulk_discount_percent,
+                        customer_address, customer_shipping_address, customer_gstin,
+                        part_name, printer_id, printer_name, filament_id, filament_name,
+                        quantity, job_count, bulk_discount_percent, direct_discount_amount,
                         inputs_json, breakdown_json, base_production_cost, net_sale_price,
                         gst_rate_percent, gst_type, gst_mode, cgst_amount, sgst_amount,
                         igst_amount, total_tax_amount, unit_final_price, final_quote_price, notes
                     ) VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                     )
                     """,
@@ -558,6 +576,7 @@ class QuoteRepository:
                         quote.customer_email,
                         quote.customer_phone,
                         quote.customer_address,
+                        quote.customer_shipping_address,
                         quote.customer_gstin,
                         quote.part_name,
                         quote.printer_id,
@@ -565,7 +584,9 @@ class QuoteRepository:
                         quote.filament_id,
                         quote.filament_name,
                         int(quote.quantity),
+                        int(quote.job_count),
                         float(quote.bulk_discount_percent),
+                        float(quote.direct_discount_amount),
                         quote.inputs_json,
                         quote.breakdown_json,
                         float(quote.base_production_cost),
@@ -589,14 +610,14 @@ class QuoteRepository:
                     UPDATE quotes SET
                         quote_number = ?, updated_at = ?, valid_until = ?, status = ?,
                         customer_name = ?, customer_company = ?, customer_email = ?,
-                        customer_phone = ?, customer_address = ?, customer_gstin = ?,
-                        part_name = ?, printer_id = ?, printer_name = ?,
-                        filament_id = ?, filament_name = ?, quantity = ?,
-                        bulk_discount_percent = ?, inputs_json = ?, breakdown_json = ?,
-                        base_production_cost = ?, net_sale_price = ?, gst_rate_percent = ?,
-                        gst_type = ?, gst_mode = ?, cgst_amount = ?, sgst_amount = ?,
-                        igst_amount = ?, total_tax_amount = ?, unit_final_price = ?,
-                        final_quote_price = ?, notes = ?
+                        customer_phone = ?, customer_address = ?, customer_shipping_address = ?,
+                        customer_gstin = ?, part_name = ?, printer_id = ?, printer_name = ?,
+                        filament_id = ?, filament_name = ?, quantity = ?, job_count = ?,
+                        bulk_discount_percent = ?, direct_discount_amount = ?,
+                        inputs_json = ?, breakdown_json = ?, base_production_cost = ?,
+                        net_sale_price = ?, gst_rate_percent = ?, gst_type = ?, gst_mode = ?,
+                        cgst_amount = ?, sgst_amount = ?, igst_amount = ?, total_tax_amount = ?,
+                        unit_final_price = ?, final_quote_price = ?, notes = ?
                     WHERE id = ?
                     """,
                     (
@@ -609,6 +630,7 @@ class QuoteRepository:
                         quote.customer_email,
                         quote.customer_phone,
                         quote.customer_address,
+                        quote.customer_shipping_address,
                         quote.customer_gstin,
                         quote.part_name,
                         quote.printer_id,
@@ -616,7 +638,9 @@ class QuoteRepository:
                         quote.filament_id,
                         quote.filament_name,
                         int(quote.quantity),
+                        int(quote.job_count),
                         float(quote.bulk_discount_percent),
+                        float(quote.direct_discount_amount),
                         quote.inputs_json,
                         quote.breakdown_json,
                         float(quote.base_production_cost),
@@ -661,6 +685,7 @@ class QuoteRepository:
             customer_email=original.customer_email,
             customer_phone=original.customer_phone,
             customer_address=original.customer_address,
+            customer_shipping_address=original.customer_shipping_address,
             customer_gstin=original.customer_gstin,
             part_name=f"{original.part_name} (Copy)",
             printer_id=original.printer_id,
@@ -668,7 +693,9 @@ class QuoteRepository:
             filament_id=original.filament_id,
             filament_name=original.filament_name,
             quantity=original.quantity,
+            job_count=original.job_count,
             bulk_discount_percent=original.bulk_discount_percent,
+            direct_discount_amount=original.direct_discount_amount,
             inputs_json=original.inputs_json,
             breakdown_json=original.breakdown_json,
             base_production_cost=original.base_production_cost,

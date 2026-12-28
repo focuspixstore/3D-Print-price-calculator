@@ -44,8 +44,10 @@ class SettingsView:
 
         # Default rates & tax controls
         self.elec_rate_tf = numeric_field("Default Electricity Rate", 8.5, prefix_text="₹", suffix_text="/kWh", col={"xs": 12, "sm": 4})
-        self.labor_rate_tf = numeric_field("Default Labor / Setup Rate", 250.0, prefix_text="₹", suffix_text="/hr", col={"xs": 12, "sm": 4})
-        self.post_rate_tf = numeric_field("Default Post-Processing Rate", 200.0, prefix_text="₹", suffix_text="/hr", col={"xs": 12, "sm": 4})
+        self.software_hr_tf = numeric_field("Default Software Overhead", 15.0, prefix_text="₹", suffix_text="/hr", col={"xs": 12, "sm": 4})
+        self.software_flat_tf = numeric_field("Default Software Flat Fee", 0.0, prefix_text="₹", col={"xs": 12, "sm": 4})
+        self.labor_rate_tf = numeric_field("Default Labor / Setup Rate", 250.0, prefix_text="₹", suffix_text="/hr", col={"xs": 12, "sm": 6})
+        self.post_rate_tf = numeric_field("Default Post-Processing Rate", 200.0, prefix_text="₹", suffix_text="/hr", col={"xs": 12, "sm": 6})
         self.packaging_tf = numeric_field("Default Packaging Cost", 30.0, prefix_text="₹", col={"xs": 6, "sm": 3})
         self.shipping_tf = numeric_field("Default Shipping Cost", 80.0, prefix_text="₹", col={"xs": 6, "sm": 3})
         self.margin_tf = numeric_field("Default Profit %", 40.0, suffix_text="%", col={"xs": 6, "sm": 3})
@@ -59,6 +61,7 @@ class SettingsView:
             options=[
                 ft.DropdownOption(key=PricingStrategy.MARGIN.value, text="Margin %"),
                 ft.DropdownOption(key=PricingStrategy.MARKUP.value, text="Markup %"),
+                ft.DropdownOption(key=PricingStrategy.MULTIPLIER.value, text="Multiplier (×)"),
             ],
             col={"xs": 12, "sm": 4},
         )
@@ -154,6 +157,8 @@ class SettingsView:
                     ft.ResponsiveRow(
                         [
                             self.elec_rate_tf,
+                            self.software_hr_tf,
+                            self.software_flat_tf,
                             self.labor_rate_tf,
                             self.post_rate_tf,
                             self.packaging_tf,
@@ -237,6 +242,8 @@ class SettingsView:
         self._refresh_logo_preview()
 
         self.elec_rate_tf.value = s.get("electricity_rate_per_kwh", "8.50")
+        self.software_hr_tf.value = s.get("software_overhead_per_hour", "15.00")
+        self.software_flat_tf.value = s.get("software_overhead_flat", "0.00")
         self.labor_rate_tf.value = s.get("labor_rate_per_hour", "250.00")
         self.post_rate_tf.value = s.get("post_processing_rate_per_hour", "200.00")
         self.packaging_tf.value = s.get("default_packaging_cost", "30.00")
@@ -301,6 +308,8 @@ class SettingsView:
             "currency_symbol": (self.currency_symbol_tf.value or "₹").strip() or "₹",
             "terms_and_conditions": (self.terms_tf.value or "").strip(),
             "electricity_rate_per_kwh": f"{max(0.0, safe_float(self.elec_rate_tf.value, 8.5)):.2f}",
+            "software_overhead_per_hour": f"{max(0.0, safe_float(self.software_hr_tf.value, 15.0)):.2f}",
+            "software_overhead_flat": f"{max(0.0, safe_float(self.software_flat_tf.value, 0.0)):.2f}",
             "labor_rate_per_hour": f"{max(0.0, safe_float(self.labor_rate_tf.value, 250.0)):.2f}",
             "post_processing_rate_per_hour": f"{max(0.0, safe_float(self.post_rate_tf.value, 200.0)):.2f}",
             "default_packaging_cost": f"{max(0.0, safe_float(self.packaging_tf.value, 30.0)):.2f}",

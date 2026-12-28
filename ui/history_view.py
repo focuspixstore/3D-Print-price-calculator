@@ -1,4 +1,4 @@
-"""Searchable, filterable Quote History view with Reload, Duplicate, Status, and Re-Export."""
+"""Searchable, filterable Quote History view with Reload, Duplicate, Status, and PDF/Excel/JSON Export."""
 
 from __future__ import annotations
 
@@ -11,12 +11,14 @@ from ui.state import AppController
 
 
 class HistoryView:
-    """Displays saved quotes with search, status filter, reload, duplicate, and PDF export."""
+    """Displays saved quotes with search, status filter, reload, duplicate, and PDF/Excel/JSON export."""
 
     def __init__(self, controller: AppController) -> None:
         self.ctrl = controller
+        self._last_filtered_quotes: list[QuoteRecord] = []
+
         self.search_tf = ft.TextField(
-            label="Search quotes (Quote #, Customer, Company, Part...)",
+            label="Search quotes (Quote #, Customer, Company, Project/Part...)",
             prefix_icon=ft.Icons.SEARCH,
             dense=True,
             border_radius=ft.BorderRadius.all(10),
@@ -37,7 +39,7 @@ class HistoryView:
             ],
             on_select=lambda _: self.refresh(),
         )
-        self.summary_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+        self.summary_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT, expand=True)
         self.quotes_col = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
 
         self.root = ft.Container(
@@ -45,7 +47,24 @@ class HistoryView:
             content=ft.Column(
                 [
                     ft.Row([self.search_tf, self.status_filter_dd], spacing=10),
-                    self.summary_text,
+                    ft.Row(
+                        [
+                            self.summary_text,
+                            ft.OutlinedButton(
+                                content="Export All Excel",
+                                icon=ft.Icons.TABLE_CHART_OUTLINED,
+                                on_click=self._on_export_all_excel,
+                            ),
+                            ft.OutlinedButton(
+                                content="Export All JSON",
+                                icon=ft.Icons.DATA_OBJECT_ROUNDED,
+                                on_click=self._on_export_all_json,
+                            ),
+                        ],
+                        wrap=True,
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
                     self.quotes_col,
                 ],
                 spacing=10,
@@ -59,6 +78,7 @@ class HistoryView:
         search = self.search_tf.value or ""
         status = self.status_filter_dd.value or "All"
         quotes = self.ctrl.quotes.list_all(search=search, status=status)
+        self._last_filtered_quotes = quotes
         sym = self.ctrl.get_business_profile().currency_symbol
 
         total_value = sum(q.final_quote_price for q in quotes)
@@ -97,7 +117,7 @@ class HistoryView:
                 pass
 
     def _build_quote_card(self, q: QuoteRecord, sym: str) -> ft.Card:
-        cust = q.customer_name or q.customer_company or "Walk-in Customer"
+        cust = q.customer_name or q.customer_company or "No Customer Info"
         if q.customer_name and q.customer_company:
             cust = f"{q.customer_name} ({q.customer_company})"
         tax_label = (
@@ -105,6 +125,7 @@ class HistoryView:
             if q.gst_type == GstType.CGST_SGST.value
             else f"IGST {q.gst_rate_percent:g}%"
         )
+        jobs_tag = f"{q.job_count} job{'s' if q.job_count != 1 else ''}"
 
         status_dd = ft.Dropdown(
             value=q.status,
@@ -134,6 +155,12 @@ class HistoryView:
                                                     bgcolor=status_chip_color(q.status),
                                                     content=ft.Text(q.status.upper(), size=10, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
                                                 ),
+                                                ft.Container(
+                                                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                                                    border_radius=ft.BorderRadius.all(12),
+                                                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                                                    content=ft.Text(jobs_tag, size=10, weight=ft.FontWeight.W_600),
+                                                ),
                                                 ft.Text(q.created_at[:16].replace("T", " "), size=11, color=ft.Colors.ON_SURFACE_VARIANT),
                                             ],
                                             wrap=True,
@@ -141,7 +168,7 @@ class HistoryView:
                                         ),
                                         ft.Text(f"{q.part_name}  •  {cust}", size=14, weight=ft.FontWeight.W_600),
                                         ft.Text(
-                                            f"{q.printer_name} | {q.filament_name} | Qty: {q.quantity} | {tax_label}",
+                                            f"{q.printer_name} | {q.filament_name} | Total Qty: {q.quantity} | {tax_label}",
                                             size=12,
                                             color=ft.Colors.ON_SURFACE_VARIANT,
                                         ),
@@ -153,7 +180,7 @@ class HistoryView:
                                     [
                                         ft.Text(format_inr(q.final_quote_price, sym), size=18, weight=ft.FontWeight.BOLD),
                                         ft.Text(
-                                            f"Unit: {format_inr(q.unit_final_price, sym)} | Tax: {format_inr(q.total_tax_amount, sym)}",
+                                            f"Tax: {format_inr(q.total_tax_amount, sym)}",
                                             size=11,
                                             color=ft.Colors.ON_SURFACE_VARIANT,
                                         ),
@@ -184,6 +211,16 @@ class HistoryView:
                                             content="PDF",
                                             icon=ft.Icons.PICTURE_AS_PDF_ROUNDED,
                                             on_click=lambda _e, item=q: self._on_export_pdf(item),
+                                        ),
+                                        ft.OutlinedButton(
+                                            content="Excel",
+                                            icon=ft.Icons.TABLE_CHART_OUTLINED,
+                                            on_click=lambda _e, item=q: self._on_export_excel(item),
+                                        ),
+                                        ft.OutlinedButton(
+                                            content="JSON",
+                                            icon=ft.Icons.DATA_OBJECT_ROUNDED,
+                                            on_click=lambda _e, item=q: self._on_export_json(item),
                                         ),
                                         ft.IconButton(
                                             icon=ft.Icons.SHARE_ROUNDED,
@@ -232,6 +269,24 @@ class HistoryView:
 
     async def _on_export_pdf(self, quote: QuoteRecord) -> None:
         await self.ctrl.export_pdf_interactive(quote)
+
+    async def _on_export_excel(self, quote: QuoteRecord) -> None:
+        await self.ctrl.export_excel_interactive(quote)
+
+    async def _on_export_json(self, quote: QuoteRecord) -> None:
+        await self.ctrl.export_json_interactive(quote)
+
+    async def _on_export_all_excel(self, _e=None) -> None:
+        if not self._last_filtered_quotes:
+            self.ctrl.notify("No quotes to export.", error=True)
+            return
+        await self.ctrl.export_history_excel_interactive(self._last_filtered_quotes)
+
+    async def _on_export_all_json(self, _e=None) -> None:
+        if not self._last_filtered_quotes:
+            self.ctrl.notify("No quotes to export.", error=True)
+            return
+        await self.ctrl.export_history_json_interactive(self._last_filtered_quotes)
 
     async def _on_share_pdf(self, quote: QuoteRecord) -> None:
         await self.ctrl.share_or_print_pdf(quote)

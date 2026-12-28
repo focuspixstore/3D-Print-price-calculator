@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS overhead_presets (
     electricity_rate_per_kwh REAL NOT NULL DEFAULT 8.5,
     labor_rate_per_hour REAL NOT NULL DEFAULT 250.0,
     post_processing_rate_per_hour REAL NOT NULL DEFAULT 200.0,
+    software_overhead_per_hour REAL NOT NULL DEFAULT 15.0,
     default_gst_rate REAL NOT NULL DEFAULT 18.0,
     default_gst_type TEXT NOT NULL DEFAULT 'cgst_sgst',
     default_margin_percent REAL NOT NULL DEFAULT 40.0,
@@ -70,6 +71,7 @@ CREATE TABLE IF NOT EXISTS quotes (
     customer_email TEXT NOT NULL DEFAULT '',
     customer_phone TEXT NOT NULL DEFAULT '',
     customer_address TEXT NOT NULL DEFAULT '',
+    customer_shipping_address TEXT NOT NULL DEFAULT '',
     customer_gstin TEXT NOT NULL DEFAULT '',
     part_name TEXT NOT NULL,
     printer_id INTEGER,
@@ -77,7 +79,9 @@ CREATE TABLE IF NOT EXISTS quotes (
     filament_id INTEGER,
     filament_name TEXT NOT NULL,
     quantity INTEGER NOT NULL DEFAULT 1,
+    job_count INTEGER NOT NULL DEFAULT 1,
     bulk_discount_percent REAL NOT NULL DEFAULT 0.0,
+    direct_discount_amount REAL NOT NULL DEFAULT 0.0,
     inputs_json TEXT NOT NULL,
     breakdown_json TEXT NOT NULL,
     base_production_cost REAL NOT NULL,
@@ -148,17 +152,19 @@ SEED_PRESETS = [
         8.50,
         250.0,
         200.0,
+        15.0,
         18.0,
         "cgst_sgst",
         40.0,
         1,
-        "Commercial tariff, standard studio labor, intra-state CGST + SGST (9% + 9%).",
+        "Commercial tariff, CAD/slicer software overhead, intra-state CGST + SGST (9% + 9%).",
     ),
     (
         "Home Studio / Prototyping",
         7.00,
         150.0,
         150.0,
+        5.0,
         18.0,
         "cgst_sgst",
         30.0,
@@ -170,11 +176,12 @@ SEED_PRESETS = [
         9.50,
         300.0,
         250.0,
+        25.0,
         18.0,
         "igst",
         45.0,
         0,
-        "Industrial power & inter-state IGST billing.",
+        "Industrial power, commercial CAD license overhead, and inter-state IGST billing.",
     ),
 ]
 
@@ -182,11 +189,14 @@ SEED_SETTINGS: dict[str, str] = {
     "electricity_rate_per_kwh": "8.50",
     "labor_rate_per_hour": "250.00",
     "post_processing_rate_per_hour": "200.00",
+    "software_overhead_per_hour": "15.00",
+    "software_overhead_flat": "0.00",
     "default_gst_rate": "18.0",
     "default_gst_mode": "exclusive",
     "default_gst_type": "cgst_sgst",
     "default_pricing_strategy": "margin",
     "default_margin_percent": "40.0",
+    "default_profit_multiplier": "1.67",
     "default_packaging_cost": "30.00",
     "default_shipping_cost": "80.00",
     "currency_symbol": "₹",
@@ -238,7 +248,7 @@ class DatabaseManager:
             self._seed_if_empty(conn)
 
     def _ensure_migrations(self, conn: sqlite3.Connection) -> None:
-        """Ensure optional newer columns exist on restored/older DBs."""
+        """Ensure optional newer columns exist on existing or restored SQLite DBs."""
         printer_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(printers)").fetchall()
         }
@@ -248,6 +258,30 @@ class DatabaseManager:
             )
         if "notes" not in printer_cols:
             conn.execute("ALTER TABLE printers ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+
+        preset_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(overhead_presets)").fetchall()
+        }
+        if "software_overhead_per_hour" not in preset_cols:
+            conn.execute(
+                "ALTER TABLE overhead_presets ADD COLUMN software_overhead_per_hour REAL NOT NULL DEFAULT 15.0"
+            )
+
+        quote_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(quotes)").fetchall()
+        }
+        if "customer_shipping_address" not in quote_cols:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN customer_shipping_address TEXT NOT NULL DEFAULT ''"
+            )
+        if "direct_discount_amount" not in quote_cols:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN direct_discount_amount REAL NOT NULL DEFAULT 0.0"
+            )
+        if "job_count" not in quote_cols:
+            conn.execute(
+                "ALTER TABLE quotes ADD COLUMN job_count INTEGER NOT NULL DEFAULT 1"
+            )
 
     def _seed_if_empty(self, conn: sqlite3.Connection) -> None:
         """Populate default profiles & settings strictly when tables are empty."""
@@ -279,9 +313,10 @@ class DatabaseManager:
                 """
                 INSERT INTO overhead_presets (
                     name, electricity_rate_per_kwh, labor_rate_per_hour,
-                    post_processing_rate_per_hour, default_gst_rate, default_gst_type,
-                    default_margin_percent, is_default, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    post_processing_rate_per_hour, software_overhead_per_hour,
+                    default_gst_rate, default_gst_type, default_margin_percent,
+                    is_default, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 SEED_PRESETS,
             )
@@ -292,7 +327,6 @@ class DatabaseManager:
                 list(SEED_SETTINGS.items()),
             )
         else:
-            # Backfill any missing setting keys without overwriting user customizations
             conn.executemany(
                 "INSERT OR IGNORE INTO global_settings (key, value) VALUES (?, ?)",
                 list(SEED_SETTINGS.items()),
@@ -339,5 +373,4 @@ class DatabaseManager:
         finally:
             src_conn.close()
 
-        # Run migrations & fill any new tables/keys safely
         self.initialize()

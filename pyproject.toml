@@ -12,6 +12,7 @@ dependencies = [
     "flet==1.2.1",
     "flet-charts==1.2.1",
     "fpdf2==2.9.0",
+    "openpyxl==3.1.5",
     "Pillow==13.0.0",
     "platformdirs==4.16.0",
     "fonts==0.1.0",

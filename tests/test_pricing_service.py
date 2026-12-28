@@ -10,12 +10,18 @@ from models.entities import (
     GstType,
     MiscCostItem,
     PricingStrategy,
+    ProjectInput,
 )
 from services.pricing_service import (
     calculate_cost_breakdown,
+    calculate_project_breakdown,
     format_inr,
     margin_to_markup,
+    margin_to_multiplier,
     markup_to_margin,
+    markup_to_multiplier,
+    multiplier_to_margin,
+    multiplier_to_markup,
     number_to_indian_words,
 )
 
@@ -271,3 +277,110 @@ def test_indian_currency_formatting_and_words():
     assert format_inr(-2500.0) == "-₹2,500.00"
     assert number_to_indian_words(1250.0) == "Rupees One Thousand Two Hundred and Fifty Only"
     assert number_to_indian_words(2450.50) == "Rupees Two Thousand Four Hundred and Fifty and Fifty Paise Only"
+
+
+def test_software_overhead_cost_hourly_and_flat():
+    # 4 hours * ₹25/hr + ₹50 flat = ₹150.00 software overhead
+    bd_base = calculate_cost_breakdown(_baseline_input(profit_percentage=0.0, gst_rate_percent=0.0))
+    bd_sw = calculate_cost_breakdown(
+        _baseline_input(
+            software_overhead_per_hour=25.0,
+            software_overhead_flat=50.0,
+            profit_percentage=0.0,
+            gst_rate_percent=0.0,
+        )
+    )
+    assert bd_sw.software_overhead_cost == pytest.approx(150.00)
+    assert bd_sw.unit_base_production_cost == pytest.approx(bd_base.unit_base_production_cost + 150.00)
+    assert bd_sw.chart_overhead == pytest.approx(bd_base.chart_overhead + 150.00)
+
+
+def test_profit_multiplier_option_and_converters():
+    # Base = ₹703.40; Multiplier 2.5x => Net = 703.40 * 2.5 = 1758.50 (Margin = 60%, Markup = 150%)
+    bd = calculate_cost_breakdown(
+        _baseline_input(
+            pricing_strategy=PricingStrategy.MULTIPLIER.value,
+            profit_multiplier=2.5,
+            gst_rate_percent=0.0,
+        )
+    )
+    assert bd.net_sale_price == pytest.approx(1758.50)
+    assert bd.effective_multiplier == pytest.approx(2.50)
+    assert bd.effective_margin_percent == pytest.approx(60.00)
+    assert bd.effective_markup_percent == pytest.approx(150.00)
+
+    assert margin_to_multiplier(50.0) == pytest.approx(2.0)
+    assert markup_to_multiplier(100.0) == pytest.approx(2.0)
+    assert multiplier_to_margin(2.0) == pytest.approx(50.0)
+    assert multiplier_to_markup(2.0) == pytest.approx(100.0)
+
+    with pytest.raises(ValueError, match="multiplier"):
+        calculate_cost_breakdown(
+            _baseline_input(pricing_strategy=PricingStrategy.MULTIPLIER.value, profit_multiplier=-1.0)
+        )
+
+
+def test_direct_rs_discount_combined_with_percentage_discount():
+    # Base = 703.40, 2x Multiplier => Gross = 1406.80
+    # 10% discount = 140.68 => remaining 1266.12
+    # Direct ₹66.12 discount => Net = 1200.00 exactly!
+    bd = calculate_cost_breakdown(
+        _baseline_input(
+            pricing_strategy=PricingStrategy.MULTIPLIER.value,
+            profit_multiplier=2.0,
+            bulk_discount_percent=10.0,
+            direct_discount_amount=66.12,
+            gst_rate_percent=18.0,
+            gst_mode=GstMode.EXCLUSIVE.value,
+        )
+    )
+    assert bd.percent_discount_amount == pytest.approx(140.68)
+    assert bd.direct_discount_amount == pytest.approx(66.12)
+    assert bd.discount_amount_total == pytest.approx(206.80)
+    assert bd.net_sale_price == pytest.approx(1200.00)
+    assert bd.total_tax_amount == pytest.approx(216.00)
+    assert bd.final_quote_price == pytest.approx(1416.00)
+
+    with pytest.raises(ValueError, match="Direct Rs. discount"):
+        calculate_cost_breakdown(_baseline_input(direct_discount_amount=-10.0))
+
+
+def test_multi_job_project_aggregation_with_discounts_and_gst():
+    job1 = _baseline_input(
+        part_name="Enclosure Base",
+        software_overhead_per_hour=10.0,  # +40
+        pricing_strategy=PricingStrategy.MULTIPLIER.value,
+        profit_multiplier=2.0,
+        quantity=2,
+    )
+    job2 = _baseline_input(
+        part_name="Enclosure Lid",
+        part_weight_g=40.0,
+        support_purge_weight_g=10.0,
+        print_hours=2,
+        print_minutes=0,
+        software_overhead_per_hour=10.0,  # +20
+        pricing_strategy=PricingStrategy.MARGIN.value,
+        profit_percentage=40.0,
+        quantity=3,
+    )
+    proj = ProjectInput(
+        project_name="Robot Chassis Assembly",
+        jobs=[job1, job2],
+        project_discount_percent=5.0,
+        project_direct_discount=100.0,
+        gst_mode=GstMode.EXCLUSIVE.value,
+        gst_type=GstType.CGST_SGST.value,
+        gst_rate_percent=18.0,
+        hide_detailed_breakup=True,
+    )
+    pbd = calculate_project_breakdown(proj)
+    assert pbd.total_jobs_count == 2
+    assert pbd.total_units_count == 5
+    # Software overhead across project: (40 * 2) + (20 * 3) = ₹140.00
+    assert pbd.total_software_overhead_cost == pytest.approx(140.00)
+    assert pbd.project_percent_discount_amount > 0
+    assert pbd.project_direct_discount_amount == pytest.approx(100.00)
+    assert pbd.cgst_amount + pbd.sgst_amount == pytest.approx(pbd.total_tax_amount)
+    assert pbd.final_quote_price == pytest.approx(round(pbd.net_sale_price + pbd.total_tax_amount, 2))
+

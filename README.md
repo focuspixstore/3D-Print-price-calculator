@@ -7,20 +7,25 @@ Aligned with industry pricing standards from [3dprintingcostcalculator.com](http
 ---
 
 ## Key Features
-- **Full 13-Step Production Cost Engine (`services/pricing_service.py`):**
+- **Full Multi-Job Production Cost Engine (`services/pricing_service.py`):**
   1. Material Cost (Part + Support/Purge/Prime Tower weight)
   2. Electricity Consumption (configurable wattage × print time × ₹/kWh)
   3. Machine Depreciation (purchase cost / lifespan hours × print time)
   4. Printer Maintenance Cost/hr
-  5. Failure Risk Allowance (`(Material + Energy + Depreciation) × Failure %`)
-  6. Setup & Slicing Labor Cost
-  7. Post-Processing Labor & Consumables (glue, sandpaper, paint)
-  8. Packaging & Shipping
-  9. Custom Miscellaneous Hardware/Assembly Line Items (heat-set inserts, magnets)
-  10. Base Production Cost subtotal
-  11. Synchronized **Margin % / Markup %** slider & numeric input with live equivalence display
-  12. **Indian GST Support:** Toggle **GST Exclusive vs. Inclusive**, **CGST + SGST (Intra-State)** vs. **IGST (Inter-State)**, editable GST rate (`0%`, `5%`, `12%`, `18%`, `28%` or custom)
-  13. Bulk Quantity & Discount Multiplier with Unit Final Price & Grand Total
+  5. **Software Overhead Cost** (CAD/Slicer subscription ₹/hr × print time + optional flat fee)
+  6. Failure Risk Allowance (`(Material + Energy + Depreciation) × Failure %`)
+  7. Setup & Slicing Labor Cost
+  8. Post-Processing Labor & Consumables (glue, sandpaper, paint)
+  9. Packaging & Shipping
+  10. Custom Miscellaneous Hardware/Assembly Line Items (heat-set inserts, magnets)
+  11. Synchronized **Margin % / Markup % / Multiplier (×)** switcher & slider with live equivalence display
+  12. **Percentage (%) & Direct ₹ Discounts** at both per-job and project levels
+  13. **Multi-Job Projects:** Add, duplicate, edit, and aggregate multiple 3D print jobs inside a single project quote
+  14. **Indian GST Support:** Toggle **GST Exclusive vs. Inclusive**, **CGST + SGST (Intra-State)** vs. **IGST (Inter-State)**, editable GST rate (`0%`, `5%`, `12%`, `18%`, `28%` or custom)
+- **Optional Customer Details:** Name, Company, Mobile, E-mail, GSTIN, and separate **Billing & Shipping Addresses** (all optional).
+- **Customer-Safe Inline Item Table & Multi-Format Export (`services/pdf_service.py`, `services/export_service.py`):**
+  - Switch between **Inline Item Table (Customer)** and **Detailed Breakup (Internal)** on screen and hide internal costs & margins on customer quotes.
+  - Export quotes (and bulk quote history) to **PDF** (bundled Apache-2.0 `Roboto` TrueType Unicode fonts for `₹`), **Excel (`.xlsx`)**, and **JSON (`.json`)**.
 - **Pre-Populated Local SQLite Database (`database/`):**
   - Persists automatically in the OS-native user app-data directory (`FLET_APP_STORAGE_DATA` on mobile/packaged builds, `platformdirs` on desktop).
   - Pre-seeded on first launch with **Bambu Lab P2S** (100W avg / 1000W peak, editable INR defaults) and 10 filament profiles across **Bambu Lab PLA** (Basic, Matte, Silk, Tough), **Numakers PLA** (PLA+, Matte, Silk), and **Anycubic PLA** (Standard, Matte, High-Speed), plus Overhead/Tax Presets.

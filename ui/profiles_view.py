@@ -558,6 +558,7 @@ class ProfilesView:
             tax_txt = "CGST+SGST" if pr.default_gst_type == GstType.CGST_SGST.value else "IGST"
             specs = (
                 f"Electricity: ₹{pr.electricity_rate_per_kwh:g}/kWh  •  "
+                f"Software: ₹{pr.software_overhead_per_hour:g}/hr  •  "
                 f"Labor: ₹{pr.labor_rate_per_hour:g}/hr  •  Post-Proc: ₹{pr.post_processing_rate_per_hour:g}/hr  •  "
                 f"GST: {pr.default_gst_rate:g}% ({tax_txt})  •  Margin: {pr.default_margin_percent:g}%"
             )
@@ -628,6 +629,7 @@ class ProfilesView:
         is_edit = preset is not None
         name_tf = ft.TextField(label="Preset Name *", value=preset.name if preset else "", dense=True)
         elec_tf = numeric_field("Electricity Rate (₹/kWh)", preset.electricity_rate_per_kwh if preset else 8.5, prefix_text="₹")
+        soft_tf = numeric_field("Software Overhead (₹/hr)", preset.software_overhead_per_hour if preset else 15.0, prefix_text="₹")
         labor_tf = numeric_field("Labor / Setup Rate (₹/hr)", preset.labor_rate_per_hour if preset else 250.0, prefix_text="₹")
         post_tf = numeric_field("Post-Processing Rate (₹/hr)", preset.post_processing_rate_per_hour if preset else 200.0, prefix_text="₹")
         gst_tf = numeric_field("Default GST Rate (%)", preset.default_gst_rate if preset else 18.0, suffix_text="%")
@@ -654,6 +656,7 @@ class ProfilesView:
                 electricity_rate_per_kwh=max(0.0, safe_float(elec_tf.value, 8.5)),
                 labor_rate_per_hour=max(0.0, safe_float(labor_tf.value, 250.0)),
                 post_processing_rate_per_hour=max(0.0, safe_float(post_tf.value, 200.0)),
+                software_overhead_per_hour=max(0.0, safe_float(soft_tf.value, 15.0)),
                 default_gst_rate=max(0.0, safe_float(gst_tf.value, 18.0)),
                 default_gst_type=gst_type_dd.value or GstType.CGST_SGST.value,
                 default_margin_percent=max(0.0, min(95.0, safe_float(margin_tf.value, 40.0))),
@@ -677,9 +680,10 @@ class ProfilesView:
                 content=ft.Column(
                     [
                         name_tf,
-                        ft.Row([elec_tf, margin_tf], spacing=10),
+                        ft.Row([elec_tf, soft_tf], spacing=10),
                         ft.Row([labor_tf, post_tf], spacing=10),
-                        ft.Row([gst_tf, gst_type_dd], spacing=10),
+                        ft.Row([gst_tf, margin_tf], spacing=10),
+                        gst_type_dd,
                         notes_tf,
                         default_sw,
                     ],
