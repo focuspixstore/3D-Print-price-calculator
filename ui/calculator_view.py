@@ -165,14 +165,14 @@ class CalculatorView:
             "Editing Job #1", size=12, weight=ft.FontWeight.W_600, color=ft.Colors.PRIMARY
         )
 
-        # 3. Active Job — Machine & Material Controls
+        # 3. Active Job — Material, Filament & Machine/Overhead Controls
         self.part_name_tf = ft.TextField(
             label="Job / Part Name",
             value="Part 1 — Custom 3D Print",
             dense=True,
             border_radius=ft.BorderRadius.all(10),
             on_change=self._on_input_change,
-            col={"xs": 12},
+            col={"xs": 12, "md": 6},
         )
         self.printer_dd = ft.Dropdown(
             label="Printer Profile",
@@ -210,33 +210,33 @@ class CalculatorView:
             "Support / Purge / Tower", 15.0, self._on_input_change, suffix_text="g", col={"xs": 6, "sm": 3}
         )
         self.print_hours_tf = numeric_field(
-            "Print Hours", 3, self._on_input_change, suffix_text="h", col={"xs": 6, "sm": 3}
+            "Print Hours", 3, self._on_input_change, suffix_text="h", col={"xs": 6, "md": 3}
         )
         self.print_mins_tf = numeric_field(
-            "Print Mins", 30, self._on_input_change, suffix_text="m", col={"xs": 6, "sm": 3}
+            "Print Mins", 30, self._on_input_change, suffix_text="m", col={"xs": 6, "md": 3}
         )
 
         # Inline configurable printer wattage & spool overrides
         self.printer_watts_tf = numeric_field(
-            "Avg Power", 100.0, self._on_input_change, suffix_text="W", col={"xs": 6, "sm": 3}
+            "Avg Power", 100.0, self._on_input_change, suffix_text="W", col={"xs": 6, "sm": 4}
         )
         self.printer_cost_tf = numeric_field(
-            "Printer Cost", 64999.0, self._on_input_change, prefix_text="₹", col={"xs": 6, "sm": 3}
+            "Printer Cost", 64999.0, self._on_input_change, prefix_text="₹", col={"xs": 6, "sm": 4}
         )
         self.depreciation_hrs_tf = numeric_field(
-            "Lifespan", 4000.0, self._on_input_change, suffix_text="hrs", col={"xs": 6, "sm": 3}
+            "Lifespan", 4000.0, self._on_input_change, suffix_text="hrs", col={"xs": 6, "sm": 4}
         )
         self.maintenance_hr_tf = numeric_field(
-            "Maintenance/hr", 15.0, self._on_input_change, prefix_text="₹", col={"xs": 6, "sm": 3}
+            "Maintenance/hr", 15.0, self._on_input_change, prefix_text="₹", col={"xs": 6, "sm": 6}
         )
         self.failure_rate_tf = numeric_field(
-            "Failure Rate", 5.0, self._on_input_change, suffix_text="%", col={"xs": 6, "sm": 4}
+            "Failure Rate", 5.0, self._on_input_change, suffix_text="%", col={"xs": 12, "sm": 6}
         )
         self.spool_weight_tf = numeric_field(
-            "Spool Weight", 1000.0, self._on_input_change, suffix_text="g", col={"xs": 6, "sm": 4}
+            "Spool Weight", 1000.0, self._on_input_change, suffix_text="g", col={"xs": 6, "sm": 3}
         )
         self.spool_price_tf = numeric_field(
-            "Spool Price", 2199.0, self._on_input_change, prefix_text="₹", col={"xs": 12, "sm": 4}
+            "Spool Price", 2199.0, self._on_input_change, prefix_text="₹", col={"xs": 6, "sm": 3}
         )
 
         # 4. Energy, Software Overhead, Labor, Post-Processing & Packaging
@@ -592,25 +592,52 @@ class CalculatorView:
             ),
         )
 
-        machine_card = section_card(
-            "Active Job — Printer, Filament & Slicer Inputs",
-            ft.Icons.PRECISION_MANUFACTURING_OUTLINED,
+        self.material_card = section_card(
+            "Active Job — Material & Filament Cost",
+            ft.Icons.DONUT_LARGE_OUTLINED,
             ft.Column(
                 [
-                    ft.ResponsiveRow([self.part_name_tf, self.printer_dd, self.filament_dd], spacing=10, run_spacing=10),
+                    ft.ResponsiveRow([self.part_name_tf, self.filament_dd], spacing=10, run_spacing=10),
                     ft.Row([self.filament_swatch, self.filament_meta_text], spacing=8),
                     ft.ResponsiveRow(
                         [
                             self.part_weight_tf,
                             self.purge_weight_tf,
-                            self.print_hours_tf,
-                            self.print_mins_tf,
+                            self.spool_weight_tf,
+                            self.spool_price_tf,
+                        ],
+                        spacing=10,
+                        run_spacing=10,
+                    ),
+                ],
+                spacing=10,
+            ),
+            subtitle="Part weight, support/purge waste, filament profile & spool pricing",
+            trailing=self.active_job_badge,
+            illustration_src="illustrations/material_filament.png",
+        )
+
+        self.overhead_card = section_card(
+            "Machine, Energy & Overhead Pricing",
+            ft.Icons.PRECISION_MANUFACTURING_OUTLINED,
+            ft.Column(
+                [
+                    ft.ResponsiveRow(
+                        [self.printer_dd, self.print_hours_tf, self.print_mins_tf],
+                        spacing=10,
+                        run_spacing=10,
+                    ),
+                    ft.ResponsiveRow(
+                        [
+                            self.electricity_rate_tf,
+                            self.software_hr_tf,
+                            self.software_flat_tf,
                         ],
                         spacing=10,
                         run_spacing=10,
                     ),
                     ft.Text(
-                        "Machine & Spool Overrides (Editable per job)",
+                        "Machine Wear & Failure Risk Overrides (Editable per job)",
                         size=12,
                         weight=ft.FontWeight.W_600,
                         color=ft.Colors.ON_SURFACE_VARIANT,
@@ -622,8 +649,6 @@ class CalculatorView:
                             self.depreciation_hrs_tf,
                             self.maintenance_hr_tf,
                             self.failure_rate_tf,
-                            self.spool_weight_tf,
-                            self.spool_price_tf,
                         ],
                         spacing=10,
                         run_spacing=10,
@@ -631,17 +656,15 @@ class CalculatorView:
                 ],
                 spacing=10,
             ),
-            trailing=self.active_job_badge,
+            subtitle="Print time, electricity consumption, depreciation, maintenance, failure risk & software overhead",
+            illustration_src="illustrations/overhead_pricing.png",
         )
 
-        labor_card = section_card(
-            "Energy, Software Overhead, Labor & Packaging",
+        self.labor_card = section_card(
+            "Labor, Tooling & Post-Processing",
             ft.Icons.BUILD_CIRCLE_OUTLINED,
             ft.ResponsiveRow(
                 [
-                    self.electricity_rate_tf,
-                    self.software_hr_tf,
-                    self.software_flat_tf,
                     self.setup_mins_tf,
                     self.labor_rate_tf,
                     self.post_proc_mins_tf,
@@ -653,6 +676,8 @@ class CalculatorView:
                 spacing=10,
                 run_spacing=10,
             ),
+            subtitle="Setup/slicing prep, support removal, finishing labor, consumables & packaging",
+            illustration_src="illustrations/tooling_processing.png",
         )
 
         misc_card = section_card(
@@ -732,7 +757,15 @@ class CalculatorView:
         )
 
         left_panel = ft.Column(
-            [project_card, jobs_card, machine_card, labor_card, misc_card, pricing_card],
+            [
+                project_card,
+                jobs_card,
+                self.material_card,
+                self.overhead_card,
+                self.labor_card,
+                misc_card,
+                pricing_card,
+            ],
             spacing=12,
             col={"xs": 12, "lg": 7},
         )
@@ -835,8 +868,8 @@ class CalculatorView:
             run_spacing=8,
         )
 
-        summary_card = section_card(
-            "Quote Summary & Customer Inline Table",
+        self.summary_card = section_card(
+            "Final Quote Summary & Customer Inline Table",
             ft.Icons.RECEIPT_LONG_OUTLINED,
             ft.Column(
                 [
@@ -854,9 +887,11 @@ class CalculatorView:
                 ],
                 spacing=10,
             ),
+            illustration_src="illustrations/final_summary.png",
+            illustration_height=155,
         )
 
-        right_panel = ft.Column([summary_card], spacing=12, col={"xs": 12, "lg": 5})
+        right_panel = ft.Column([self.summary_card], spacing=12, col={"xs": 12, "lg": 5})
 
         self.root = ft.Container(
             padding=ft.Padding.symmetric(horizontal=16, vertical=12),

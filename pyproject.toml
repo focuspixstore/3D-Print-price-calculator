@@ -45,6 +45,7 @@ exclude = [
     "tests",
     "scripts",
     "signing",
+    "images and icon",
     "*.pyc",
     "*.pyo",
 ]
@@ -62,8 +63,9 @@ ios = true
 web = true
 
 [tool.flet.windows]
-# Built via: flet build windows
-# Code signing via scripts/build_windows.ps1 (Authenticode .pfx / EV token)
+# Built via: flet build windows --yes
+# Packaged & signed via: scripts/build_windows.ps1 (.exe installer, .msix, portable .zip)
+artifact = "printquote_3d"
 
 [tool.flet.macos]
 # Built via: flet build macos

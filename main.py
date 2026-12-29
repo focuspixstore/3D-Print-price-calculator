@@ -14,6 +14,8 @@ from ui.state import AppController
 def build_app(page: ft.Page) -> AppController:
     """Configure page theme, adaptive desktop/mobile navigation, and mount all views."""
     page.title = "PrintQuote 3D — 3D Print Cost Calculator & Quote Generator"
+    if hasattr(page, "window") and page.window is not None:
+        page.window.icon = "icon.ico"
     page.padding = 0
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL, use_material3=True)
     page.dark_theme = ft.Theme(color_scheme_seed=ft.Colors.TEAL, use_material3=True)
@@ -67,8 +69,19 @@ def build_app(page: ft.Page) -> AppController:
     theme_btn.on_click = toggle_theme
 
     page.appbar = ft.AppBar(
-        leading=ft.Icon(ft.Icons.VIEW_IN_AR_ROUNDED, color=ft.Colors.PRIMARY),
-        leading_width=44,
+        leading=ft.Container(
+            padding=ft.Padding.only(left=10, top=8, bottom=8, right=2),
+            alignment=ft.Alignment.CENTER,
+            content=ft.Image(
+                src="icon.png",
+                width=32,
+                height=32,
+                fit=ft.BoxFit.CONTAIN,
+                border_radius=ft.BorderRadius.all(8),
+                semantics_label="PrintQuote 3D App Icon",
+            ),
+        ),
+        leading_width=46,
         title=ft.Row(
             [
                 ft.Text("PrintQuote 3D", weight=ft.FontWeight.BOLD, size=18),

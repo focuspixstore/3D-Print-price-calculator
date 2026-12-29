@@ -25,6 +25,29 @@ def safe_int(value: str | float | int | None, default: int = 0) -> int:
     return int(round(safe_float(value, float(default))))
 
 
+def illustration_banner(
+    src: str,
+    semantics_label: str,
+    height: int = 165,
+) -> ft.Container:
+    """Render a responsive rounded visual header banner matching the #F3F7F8 artwork backdrop."""
+    return ft.Container(
+        height=height,
+        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+        border_radius=ft.BorderRadius.all(12),
+        bgcolor="#F3F7F8",
+        border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+        alignment=ft.Alignment.CENTER,
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        content=ft.Image(
+            src=src,
+            fit=ft.BoxFit.CONTAIN,
+            semantics_label=semantics_label,
+            filter_quality=ft.FilterQuality.MEDIUM,
+        ),
+    )
+
+
 def section_card(
     title: str,
     icon: ft.Icons,
@@ -32,8 +55,10 @@ def section_card(
     subtitle: str | None = None,
     trailing: ft.Control | None = None,
     padding: int = 16,
+    illustration_src: str | None = None,
+    illustration_height: int = 165,
 ) -> ft.Card:
-    """Render a consistent Material 3 elevated card with header icon & title."""
+    """Render a consistent Material 3 elevated card with header icon, optional banner & title."""
     title_col_controls: list[ft.Control] = [
         ft.Text(title, size=15, weight=ft.FontWeight.W_600),
     ]
@@ -54,16 +79,26 @@ def section_card(
     if trailing is not None:
         header_controls.append(trailing)
 
+    body_controls: list[ft.Control] = [
+        ft.Row(header_controls, spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        ft.Divider(height=12, thickness=1, color=ft.Colors.OUTLINE_VARIANT),
+    ]
+    if illustration_src:
+        body_controls.append(
+            illustration_banner(
+                illustration_src,
+                semantics_label=title,
+                height=illustration_height,
+            )
+        )
+    body_controls.append(content)
+
     return ft.Card(
         elevation=1,
         content=ft.Container(
             padding=ft.Padding.all(padding),
             content=ft.Column(
-                [
-                    ft.Row(header_controls, spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                    ft.Divider(height=12, thickness=1, color=ft.Colors.OUTLINE_VARIANT),
-                    content,
-                ],
+                body_controls,
                 spacing=10,
             ),
         ),

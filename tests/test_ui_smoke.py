@@ -21,6 +21,7 @@ class _MockPage:
 
     def __init__(self, width: float = 1280) -> None:
         self.title = ""
+        self.window = SimpleNamespace(icon=None)
         self.padding = 0
         self.width = width
         self.theme = None
@@ -48,12 +49,29 @@ class _MockPage:
         pass
 
 
+def _collect_image_srcs(control: object) -> list[str]:
+    """Recursively collect ft.Image.src values inside a Flet control tree."""
+    found: list[str] = []
+    if isinstance(control, ft.Image) and isinstance(control.src, str):
+        found.append(control.src)
+    content = getattr(control, "content", None)
+    if content is not None:
+        found.extend(_collect_image_srcs(content))
+    controls = getattr(control, "controls", None)
+    if isinstance(controls, list):
+        for child in controls:
+            found.extend(_collect_image_srcs(child))
+    return found
+
+
 def test_build_app_desktop_and_mobile_layouts(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("PRINTQUOTE_DATA_DIR", str(tmp_path))
 
     desktop_page = _MockPage(width=1280)
     ctrl = build_app(desktop_page)  # type: ignore[arg-type]
+    assert desktop_page.window.icon == "icon.ico"
     assert desktop_page.appbar is not None
+    assert "icon.png" in _collect_image_srcs(desktop_page.appbar.leading)
     assert desktop_page.navigation_bar is None  # Uses NavigationRail on desktop
     assert len(desktop_page.controls) == 1
     assert len(desktop_page.services) == 2  # FilePicker + Share
@@ -66,6 +84,31 @@ def test_build_app_desktop_and_mobile_layouts(tmp_path: Path, monkeypatch):
     # Navigate across all 4 tabs cleanly
     for idx in (0, 1, 2, 3):
         ctrl.navigate_to(idx)
+
+
+def test_app_icon_and_section_illustrations_exist_and_are_wired(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PRINTQUOTE_DATA_DIR", str(tmp_path))
+    assets_root = Path(__file__).resolve().parent.parent / "assets"
+    expected_files = [
+        assets_root / "icon.png",
+        assets_root / "icon.ico",
+        assets_root / "splash.png",
+        assets_root / "windows" / "icon.ico",
+        assets_root / "illustrations" / "material_filament.png",
+        assets_root / "illustrations" / "overhead_pricing.png",
+        assets_root / "illustrations" / "tooling_processing.png",
+        assets_root / "illustrations" / "final_summary.png",
+    ]
+    for path in expected_files:
+        assert path.is_file() and path.stat().st_size > 0, f"Missing asset: {path}"
+
+    page = _MockPage(width=1280)
+    ctrl = AppController(page)  # type: ignore[arg-type]
+    calc = CalculatorView(ctrl)
+    assert "illustrations/material_filament.png" in _collect_image_srcs(calc.material_card)
+    assert "illustrations/overhead_pricing.png" in _collect_image_srcs(calc.overhead_card)
+    assert "illustrations/tooling_processing.png" in _collect_image_srcs(calc.labor_card)
+    assert "illustrations/final_summary.png" in _collect_image_srcs(calc.summary_card)
 
 
 def test_calculator_save_reload_charts_and_pdf_export(tmp_path: Path, monkeypatch):

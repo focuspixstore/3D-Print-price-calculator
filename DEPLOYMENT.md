@@ -30,23 +30,32 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 ---
 
-## 1. Windows 10 & 11 (`.exe` & `.msix`)
+## 1. Windows 10 & 11 (`.exe` Installer, `.msix` & Portable `.zip`)
 
 ### Prerequisites
 - Windows 10 or Windows 11 (x64)
-- **Visual Studio 2022** with the *"Desktop development with C++"* workload
-- **Windows 10/11 SDK** (provides `signtool.exe` and `makeappx.exe`)
-- **Authenticode Code-Signing Certificate**:
+- **Visual Studio 2022 or 2026** with the *"Desktop development with C++"* workload
+- **Windows 10/11 SDK** (provides `signtool.exe` and `makeappx.exe`; auto-discovered by `scripts\build_windows.ps1`)
+- **Inno Setup 6** (provides `ISCC.exe` to compile the Setup wizard `.exe`):
+  ```powershell
+  winget install --id JRSoftware.InnoSetup --scope user
+  ```
+- **Authenticode Code-Signing Certificate** (for public release):
   - **OV Certificate (`.pfx`):** Standard trusted publisher certificate (builds Microsoft SmartScreen reputation over installs).
   - **EV Code-Signing Certificate (Hardware USB Token / Azure Trusted Signing / Cloud HSM):** Provides immediate Microsoft SmartScreen trust with zero "Windows protected your PC" warning on first release.
 
+### Windows Packaging Assets
+- [`assets/windows/installer.iss`](assets/windows/installer.iss) — Inno Setup 6 script (per-user install by default with optional all-users dialog, Start Menu & Desktop shortcuts, Add/Remove Programs uninstaller)
+- [`assets/windows/AppxManifest.xml`](assets/windows/AppxManifest.xml) — MSIX Desktop Bridge (`runFullTrust`) manifest
+- [`assets/windows/icon.ico`](assets/windows/icon.ico) & `assets/windows/msix/*.png` — multi-resolution Windows icon and MSIX visual tiles (regenerable via `.venv\Scripts\python.exe scripts\generate_assets.py`)
+
 ### Build & Sign Commands
 
-**Option A — Using `.pfx` Certificate:**
+**Option A — Using `.pfx` Certificate (Signed Setup `.exe`, `.msix`, and Portable `.zip`):**
 ```powershell
 $env:WINDOWS_PFX_PATH = "C:\secure\certs\precision3dlabs_codesign.pfx"
 $env:WINDOWS_PFX_PASSWORD = "REPLACE_WITH_PFX_PASSWORD"
-.\scripts\build_windows.ps1
+.\scripts\build_windows.ps1 -BuildInstaller -BuildMsix
 ```
 
 **Option B — Using EV Hardware USB Token / Certificate Store Thumbprint:**
@@ -55,17 +64,24 @@ $env:WINDOWS_PFX_PASSWORD = "REPLACE_WITH_PFX_PASSWORD"
 Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Format-List Subject, Thumbprint
 
 $env:WINDOWS_CERT_THUMBPRINT = "REPLACE_WITH_40_CHAR_SHA1_THUMBPRINT"
-.\scripts\build_windows.ps1
+.\scripts\build_windows.ps1 -BuildInstaller -BuildMsix
 ```
 
-**Option C — Unsigned Local Test Build:**
+**Option C — Unsigned Local Test Build (All Windows Installers):**
 ```powershell
-.\scripts\build_windows.ps1 -SkipSigning
+.\scripts\build_windows.ps1 -SkipSigning -BuildInstaller -BuildMsix
 ```
+*(Pass `-SkipFletBuild` to re-package or re-sign an existing `build\windows` directory without recompiling Flutter.)*
+
+### Output Artifacts (`dist\`)
+- `dist\PrintQuote3D-Setup-1.0.0-x64.exe` — Standard Windows Setup wizard (Inno Setup 6)
+- `dist\PrintQuote3D_1.0.0_x64.msix` — MSIX package for Microsoft Store / enterprise sideloading
+- `dist\PrintQuote3D-1.0.0-windows-x64-portable.zip` — Self-contained portable x64 bundle
+- `build\windows\printquote_3d.exe` — Compiled native desktop executable + Flutter/Python runtime
 
 ### Manual `flet build` + `signtool` Reference
 ```powershell
-.venv\Scripts\flet.exe build windows --verbose
+.venv\Scripts\flet.exe build windows --yes --no-rich-output --verbose
 
 # Sign the executable with SHA-256 + RFC 3161 DigiCert timestamp
 signtool.exe sign /f "C:\secure\certs\company.pfx" /p "$env:WINDOWS_PFX_PASSWORD" `
@@ -77,10 +93,10 @@ signtool.exe verify /pa /v "build\windows\printquote_3d.exe"
 ```
 
 ### Packaging `.msix` (Microsoft Store / Enterprise Sideload)
-1. Prepare an `AppxManifest.xml` whose `<Identity Publisher="...">` matches your certificate Subject CN exactly.
-2. Pack and sign:
+`scripts\build_windows.ps1 -BuildMsix` automatically stages `build\windows\*`, `assets\windows\msix\*.png`, and `assets\windows\AppxManifest.xml` (updating `Publisher`, 4-part `Version`, and `Executable`) into `build\msix_stage`, packs via `makeappx.exe`, cleans up the staging directory, and signs the resulting `.msix` when `-SkipSigning` is not set:
 ```powershell
-makeappx.exe pack /d build\windows /p dist\PrintQuote3D_1.0.0_x64.msix /o
+# Equivalent manual makeappx + signtool commands (from a clean staging folder):
+makeappx.exe pack /d build\msix_stage /p dist\PrintQuote3D_1.0.0_x64.msix /o
 signtool.exe sign /f "C:\secure\certs\company.pfx" /p "$env:WINDOWS_PFX_PASSWORD" `
   /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
   dist\PrintQuote3D_1.0.0_x64.msix
@@ -272,7 +288,7 @@ xcrun altool --upload-app \
 
 | Target Platform | Output Artifact | Primary Build Command | Signing Tool / Requirement |
 | :--- | :--- | :--- | :--- |
-| **Windows 10/11** | `.exe` / `.msix` | `flet build windows` | `signtool.exe` (Authenticode `.pfx` or EV Token) |
+| **Windows 10/11** | `Setup.exe` / `.msix` / portable `.zip` | `.\scripts\build_windows.ps1` (`flet build windows`) | Inno Setup 6 (`ISCC.exe`) + `makeappx.exe` + `signtool.exe` (Authenticode `.pfx` or EV Token) |
 | **macOS** | `.app` / `.dmg` | `flet build macos` | `codesign` + `entitlements.plist` + `xcrun notarytool` |
 | **Linux** | `.deb` / `AppImage` | `flet build linux` | `dpkg-deb` / `appimagetool` + optional GPG key |
 | **Android (Direct)** | `.apk` | `flet build apk` | `keytool` JKS keystore + `key.properties` / `apksigner` |

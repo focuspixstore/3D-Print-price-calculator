@@ -6,7 +6,7 @@ import flet as ft
 
 from models.entities import FilamentProfile, GstType, OverheadPreset, PrinterProfile
 from services.pricing_service import format_inr
-from ui.components import numeric_field, safe_float, safe_int, show_confirm_dialog
+from ui.components import illustration_banner, numeric_field, safe_float, safe_int, show_confirm_dialog
 from ui.state import AppController
 
 COLOR_SWATCH_PRESETS = [
@@ -70,6 +70,7 @@ class ProfilesView:
             padding=ft.Padding.only(top=12),
             content=ft.Column(
                 [
+                    illustration_banner("illustrations/material_filament.png", "Filament Profiles", height=130),
                     ft.Row(
                         [
                             self.filament_search_tf,
@@ -93,6 +94,7 @@ class ProfilesView:
             padding=ft.Padding.only(top=12),
             content=ft.Column(
                 [
+                    illustration_banner("illustrations/overhead_pricing.png", "Overhead & Tax Presets", height=130),
                     ft.Row(
                         [
                             ft.Text(
