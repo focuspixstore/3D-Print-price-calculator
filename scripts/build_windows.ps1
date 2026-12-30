@@ -42,14 +42,23 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
 
-function Get-ProjectVersion {
+function Get-ProjectMetadata {
     $pyprojectPath = Join-Path $RepoRoot "pyproject.toml"
-    $ver = "1.0.0"
+    $ver = "1.0.1"
+    $product = "Print Quote 3D - Price Estimate"
     if (Test-Path $pyprojectPath) {
         $content = Get-Content -Path $pyprojectPath -Raw -Encoding UTF8
         if ($content -match '(?ms)\[project\].*?^\s*version\s*=\s*"([^"]+)"') {
             $ver = $Matches[1].Trim()
         }
+        if ($content -match '(?ms)\[tool\.flet\].*?^\s*product\s*=\s*"([^"]+)"') {
+            $product = $Matches[1].Trim()
+        }
+    }
+    # Sanitize product name for Windows filenames just in case
+    $safeProduct = ($product -replace '[<>:"/\\|?*]', '').Trim()
+    if (-not $safeProduct) {
+        $safeProduct = "Print Quote 3D - Price Estimate"
     }
     $parts = $ver.Split(".")
     if ($parts.Count -eq 3) {
@@ -62,6 +71,7 @@ function Get-ProjectVersion {
         $msixVer = "1.0.0.0"
     }
     return @{
+        ProductName = $safeProduct
         Version     = $ver
         MsixVersion = $msixVer
     }
@@ -183,9 +193,10 @@ function Invoke-AuthenticodeSign {
     }
 }
 
-$versionInfo = Get-ProjectVersion
-$appVersion = $versionInfo.Version
-$msixVersion = $versionInfo.MsixVersion
+$projectMeta = Get-ProjectMetadata
+$appProduct = $projectMeta.ProductName
+$appVersion = $projectMeta.Version
+$msixVersion = $projectMeta.MsixVersion
 
 # 1. Ensure Windows packaging icons and MSIX visual assets exist
 $iconIcoPath = Join-Path $RepoRoot "assets\windows\icon.ico"
@@ -259,6 +270,7 @@ if ($shouldBuildInstaller) {
         }
         Write-Host "==> Compiling Inno Setup installer with $isccExe ..." -ForegroundColor Cyan
         & $isccExe `
+            "/DMyAppName=$appProduct" `
             "/DMyAppVersion=$appVersion" `
             "/DMyAppExeName=$($mainExe.Name)" `
             "/DSourceBuildDir=$buildWinDir" `
@@ -267,7 +279,7 @@ if ($shouldBuildInstaller) {
         if ($LASTEXITCODE -ne 0) {
             throw "ISCC.exe failed with exit code $LASTEXITCODE"
         }
-        $installerOut = Join-Path $distDir "PrintQuote3D-Setup-$appVersion-x64.exe"
+        $installerOut = Join-Path $distDir "${appProduct}_${appVersion}_Setup_x64.exe"
         if (-not (Test-Path $installerOut)) {
             throw "Expected Inno Setup installer not found: $installerOut"
         }
@@ -281,7 +293,7 @@ if ($shouldBuildInstaller) {
 # 4. Build Portable ZIP Archive
 $shouldBuildZip = $BuildPortableZip -or (-not $SkipPortableZip)
 if ($shouldBuildZip) {
-    $zipOut = Join-Path $distDir "PrintQuote3D-$appVersion-windows-x64-portable.zip"
+    $zipOut = Join-Path $distDir "${appProduct}_${appVersion}_Portable_x64.zip"
     if (Test-Path $zipOut) {
         Remove-Item -Path $zipOut -Force
     }
@@ -335,7 +347,7 @@ if ($BuildMsix) {
             $xmlWriter.Close()
         }
 
-        $msixOut = Join-Path $distDir "PrintQuote3D_${appVersion}_x64.msix"
+        $msixOut = Join-Path $distDir "${appProduct}_${msixVersion}_x64.msix"
         Write-Host "==> Packing MSIX with $makeAppx ..." -ForegroundColor Cyan
         & $makeAppx pack /d $msixStageDir /p $msixOut /o
         if ($LASTEXITCODE -ne 0) {

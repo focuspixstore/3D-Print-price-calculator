@@ -176,6 +176,7 @@ def build_app(page: ft.Page) -> AppController:
 
     controller.navigate_to = switch_tab
     controller.on_load_quote = calc_view.load_quote
+    controller.on_default_changed = calc_view.apply_default_profile
     controller.on_data_changed.extend(
         [
             lambda: calc_view.refresh_profiles_and_defaults(apply_defaults=False),

@@ -60,6 +60,7 @@ class AppController:
         # Navigation & refresh callbacks wired by main.py
         self.navigate_to: Callable[[int], None] = lambda _idx: None
         self.on_load_quote: Callable[[QuoteRecord], None] = lambda _q: None
+        self.on_default_changed: Callable[[str], None] = lambda _kind: None
         self.on_data_changed: list[Callable[[], None]] = []
 
     def notify(self, message: str, error: bool = False) -> None:
@@ -81,6 +82,10 @@ class AppController:
                 callback()
             except Exception:
                 pass
+        try:
+            self.page.update()
+        except Exception:
+            pass
 
     def get_business_profile(self) -> BusinessProfile:
         return self.settings.get_business_profile()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 import flet as ft
 
 from models.entities import FilamentProfile, GstType, OverheadPreset, PrinterProfile
@@ -24,7 +26,7 @@ COLOR_SWATCH_PRESETS = [
 
 
 class ProfilesView:
-    """Dedicated Profiles tab supporting Add, Edit, Delete, Duplicate across all 3 entities."""
+    """Dedicated Profiles tab supporting Add, Edit, Delete, Duplicate, and 1-click Default switching."""
 
     def __init__(self, controller: AppController) -> None:
         self.ctrl = controller
@@ -42,6 +44,51 @@ class ProfilesView:
 
         self._build_layout()
         self.refresh(update_ui=False)
+
+    def _dialog_width(self) -> int:
+        page_w = self.ctrl.page.width or 1200
+        return min(500, max(300, int(page_w) - 96))
+
+    @staticmethod
+    def _default_badge() -> ft.Container:
+        return ft.Container(
+            padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+            border_radius=ft.BorderRadius.all(12),
+            bgcolor=ft.Colors.TEAL_700,
+            content=ft.Text("★ DEFAULT", size=10, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+        )
+
+    @staticmethod
+    def _default_action_control(
+        is_default: bool,
+        label: str,
+        on_set_default: Callable,
+    ) -> ft.Control:
+        if is_default:
+            return ft.Container(
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                border_radius=ft.BorderRadius.all(20),
+                bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.AMBER_600),
+                tooltip=f"Current Default {label}",
+                content=ft.Row(
+                    [
+                        ft.Icon(ft.Icons.STAR_ROUNDED, size=16, color=ft.Colors.AMBER_600),
+                        ft.Text("Default", size=12, weight=ft.FontWeight.W_600, color=ft.Colors.AMBER_600),
+                    ],
+                    spacing=4,
+                    tight=True,
+                ),
+            )
+        return ft.OutlinedButton(
+            content="Set Default",
+            icon=ft.Icons.STAR_BORDER_ROUNDED,
+            tooltip=f"Set as Default {label}",
+            on_click=on_set_default,
+        )
+
+    @staticmethod
+    def _form_row(*controls: ft.Control) -> ft.Row:
+        return ft.Row(list(controls), spacing=10)
 
     def _build_layout(self) -> None:
         printers_tab_content = ft.Container(
@@ -178,14 +225,7 @@ class ProfilesView:
                 ),
             ]
             if p.is_default:
-                badges.append(
-                    ft.Container(
-                        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
-                        border_radius=ft.BorderRadius.all(12),
-                        bgcolor=ft.Colors.TEAL_700,
-                        content=ft.Text("DEFAULT", size=10, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
-                    )
-                )
+                badges.append(self._default_badge())
 
             specs = (
                 f"Cost: {format_inr(p.purchase_cost)}  •  Power: {p.power_consumption_watts:g}W avg / "
@@ -195,11 +235,10 @@ class ProfilesView:
 
             actions = ft.Row(
                 [
-                    ft.IconButton(
-                        icon=ft.Icons.STAR if p.is_default else ft.Icons.STAR_BORDER,
-                        icon_color=ft.Colors.AMBER_600 if p.is_default else None,
-                        tooltip="Set as Default Printer",
-                        on_click=lambda _e, pid=p.id: self._set_default_printer(pid),
+                    self._default_action_control(
+                        p.is_default,
+                        "Printer",
+                        lambda _e, pid=p.id: self._set_default_printer(pid),
                     ),
                     ft.IconButton(
                         icon=ft.Icons.EDIT_OUTLINED,
@@ -218,7 +257,8 @@ class ProfilesView:
                         on_click=lambda _e, item=p: self._confirm_delete_printer(item),
                     ),
                 ],
-                spacing=2,
+                spacing=4,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             )
 
             cards.append(
@@ -242,6 +282,7 @@ class ProfilesView:
                                 actions,
                             ],
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=10,
                         ),
                     ),
                 )
@@ -250,24 +291,81 @@ class ProfilesView:
 
     def open_printer_dialog(self, printer: PrinterProfile | None) -> None:
         is_edit = printer is not None
-        name_tf = ft.TextField(label="Printer Name *", value=printer.name if printer else "", dense=True)
-        brand_tf = ft.TextField(label="Brand *", value=printer.brand if printer else "Bambu Lab", dense=True)
-        cost_tf = numeric_field("Purchase Cost (₹)", printer.purchase_cost if printer else 64999.0, prefix_text="₹")
-        watts_tf = numeric_field("Avg Printing Power (W)", printer.power_consumption_watts if printer else 100.0, suffix_text="W")
-        peak_tf = numeric_field("Peak Heating Power (W)", printer.peak_power_watts if printer else 1000.0, suffix_text="W")
-        hrs_tf = numeric_field("Depreciation Lifespan (hrs)", printer.depreciation_hours if printer else 4000.0, suffix_text="hrs")
-        maint_tf = numeric_field("Maintenance Cost / hr (₹)", printer.maintenance_cost_per_hour if printer else 15.0, prefix_text="₹")
-        fail_tf = numeric_field("Failure Rate (%)", printer.failure_rate_percent if printer else 5.0, suffix_text="%")
+        name_tf = ft.TextField(
+            label="Printer Name *",
+            value=printer.name if printer else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        brand_tf = ft.TextField(
+            label="Brand *",
+            value=printer.brand if printer else "Bambu Lab",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        cost_tf = numeric_field(
+            "Purchase Cost (₹)",
+            printer.purchase_cost if printer else 64999.0,
+            prefix_text="₹",
+            expand=True,
+        )
+        watts_tf = numeric_field(
+            "Avg Printing Power (W)",
+            printer.power_consumption_watts if printer else 100.0,
+            suffix_text="W",
+            expand=True,
+        )
+        peak_tf = numeric_field(
+            "Peak Heating Power (W)",
+            printer.peak_power_watts if printer else 1000.0,
+            suffix_text="W",
+            expand=True,
+        )
+        hrs_tf = numeric_field(
+            "Depreciation Lifespan (hrs)",
+            printer.depreciation_hours if printer else 4000.0,
+            suffix_text="hrs",
+            expand=True,
+        )
+        maint_tf = numeric_field(
+            "Maintenance Cost / hr (₹)",
+            printer.maintenance_cost_per_hour if printer else 15.0,
+            prefix_text="₹",
+            expand=True,
+        )
+        fail_tf = numeric_field(
+            "Failure Rate (%)",
+            printer.failure_rate_percent if printer else 5.0,
+            suffix_text="%",
+            expand=True,
+        )
         default_sw = ft.Switch(label="Set as Default Printer", value=printer.is_default if printer else False)
-        notes_tf = ft.TextField(label="Notes", value=printer.notes if printer else "", dense=True)
+        notes_tf = ft.TextField(
+            label="Notes",
+            value=printer.notes if printer else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        error_text = ft.Text("", color=ft.Colors.ERROR, size=12, visible=False)
+
+        def close_dialog(_e=None) -> None:
+            self.ctrl.page.pop_dialog()
+            self.ctrl.page.update()
 
         def save(_e=None) -> None:
             if not (name_tf.value or "").strip() or not (brand_tf.value or "").strip():
-                self.ctrl.notify("Printer Name and Brand are required.", error=True)
+                error_text.value = "Printer Name and Brand are required."
+                error_text.visible = True
+                self.ctrl.page.update()
                 return
             hrs = safe_float(hrs_tf.value, 0.0)
             if hrs <= 0:
-                self.ctrl.notify("Depreciation lifespan must be > 0 hours.", error=True)
+                error_text.value = "Depreciation lifespan must be > 0 hours."
+                error_text.visible = True
+                self.ctrl.page.update()
                 return
             entity = PrinterProfile(
                 id=printer.id if printer else None,
@@ -284,37 +382,43 @@ class ProfilesView:
             )
             if is_edit:
                 self.ctrl.printers.update(entity)
-                self.ctrl.notify(f"Updated printer '{entity.name}'.")
+                msg = f"Updated printer '{entity.name}'."
             else:
                 self.ctrl.printers.create(entity)
-                self.ctrl.notify(f"Added printer '{entity.name}'.")
+                msg = f"Added printer '{entity.name}'."
             self.ctrl.page.pop_dialog()
             self.ctrl.broadcast_data_changed()
+            if entity.is_default:
+                self.ctrl.on_default_changed("printer")
+            self.ctrl.notify(msg)
 
         dialog = ft.AlertDialog(
             modal=True,
+            scrollable=True,
             title=ft.Text("Edit Printer Profile" if is_edit else "Add Printer Profile", weight=ft.FontWeight.BOLD),
             content=ft.Container(
-                width=460,
+                width=self._dialog_width(),
                 content=ft.Column(
                     [
-                        name_tf,
-                        brand_tf,
-                        ft.Row([cost_tf, hrs_tf], spacing=10),
-                        ft.Row([watts_tf, peak_tf], spacing=10),
-                        ft.Row([maint_tf, fail_tf], spacing=10),
-                        notes_tf,
+                        self._form_row(name_tf),
+                        self._form_row(brand_tf),
+                        self._form_row(cost_tf, hrs_tf),
+                        self._form_row(watts_tf, peak_tf),
+                        self._form_row(maint_tf, fail_tf),
+                        self._form_row(notes_tf),
                         default_sw,
+                        error_text,
                     ],
                     tight=True,
-                    spacing=10,
-                    scroll=ft.ScrollMode.AUTO,
+                    spacing=12,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
             ),
             actions=[
-                ft.TextButton(content="Cancel", on_click=lambda _: self.ctrl.page.pop_dialog()),
+                ft.TextButton(content="Cancel", on_click=close_dialog),
                 ft.FilledButton(content="Save Printer", on_click=save),
             ],
+            actions_alignment=ft.MainAxisAlignment.END,
         )
         self.ctrl.page.show_dialog(dialog)
         self.ctrl.page.update()
@@ -324,6 +428,7 @@ class ProfilesView:
             return
         self.ctrl.printers.set_default(printer_id)
         self.ctrl.broadcast_data_changed()
+        self.ctrl.on_default_changed("printer")
         self.ctrl.notify("Updated default printer.")
 
     def _duplicate_printer(self, printer_id: int | None) -> None:
@@ -364,6 +469,18 @@ class ProfilesView:
                 f"(₹{f.price_per_gram:.2f}/g)  •  Density: {f.density_g_cm3:.2f} g/cm³  •  "
                 f"Nozzle: {f.nozzle_temp}°C  •  Bed: {f.bed_temp}°C"
             )
+            title_badges: list[ft.Control] = [
+                ft.Text(f"{f.brand} — {f.name}", size=15, weight=ft.FontWeight.BOLD),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    border_radius=ft.BorderRadius.all(12),
+                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                    content=ft.Text(f.material_type, size=11, weight=ft.FontWeight.W_600),
+                ),
+            ]
+            if f.is_default:
+                title_badges.append(self._default_badge())
+
             cards.append(
                 ft.Card(
                     elevation=1,
@@ -380,19 +497,7 @@ class ProfilesView:
                                 ),
                                 ft.Column(
                                     [
-                                        ft.Row(
-                                            [
-                                                ft.Text(f"{f.brand} — {f.name}", size=15, weight=ft.FontWeight.BOLD),
-                                                ft.Container(
-                                                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
-                                                    border_radius=ft.BorderRadius.all(12),
-                                                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                                                    content=ft.Text(f.material_type, size=11, weight=ft.FontWeight.W_600),
-                                                ),
-                                            ],
-                                            wrap=True,
-                                            spacing=8,
-                                        ),
+                                        ft.Row(title_badges, wrap=True, spacing=8),
                                         ft.Text(specs, size=12, color=ft.Colors.ON_SURFACE_VARIANT),
                                         ft.Text(f.notes, size=11, italic=True, color=ft.Colors.ON_SURFACE_VARIANT)
                                         if f.notes
@@ -403,6 +508,11 @@ class ProfilesView:
                                 ),
                                 ft.Row(
                                     [
+                                        self._default_action_control(
+                                            f.is_default,
+                                            "Filament",
+                                            lambda _e, fid=f.id: self._set_default_filament(fid),
+                                        ),
                                         ft.IconButton(
                                             icon=ft.Icons.EDIT_OUTLINED,
                                             tooltip="Edit Filament",
@@ -420,7 +530,8 @@ class ProfilesView:
                                             on_click=lambda _e, item=f: self._confirm_delete_filament(item),
                                         ),
                                     ],
-                                    spacing=2,
+                                    spacing=4,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
                             ],
                             spacing=12,
@@ -435,16 +546,75 @@ class ProfilesView:
 
     def open_filament_dialog(self, filament: FilamentProfile | None) -> None:
         is_edit = filament is not None
-        brand_tf = ft.TextField(label="Brand *", value=filament.brand if filament else "", dense=True)
-        mat_tf = ft.TextField(label="Material Type * (PLA, PETG, ABS, TPU...)", value=filament.material_type if filament else "PLA", dense=True)
-        name_tf = ft.TextField(label="Variant / Name *", value=filament.name if filament else "", dense=True)
-        wt_tf = numeric_field("Spool Weight (g)", filament.spool_weight_grams if filament else 1000.0, suffix_text="g")
-        price_tf = numeric_field("Spool Price (₹)", filament.spool_price if filament else 1500.0, prefix_text="₹")
-        dens_tf = numeric_field("Density (g/cm³)", filament.density_g_cm3 if filament else 1.24)
-        nozzle_tf = numeric_field("Nozzle Temp (°C)", filament.nozzle_temp if filament else 215, suffix_text="°C")
-        bed_tf = numeric_field("Bed Temp (°C)", filament.bed_temp if filament else 60, suffix_text="°C")
-        color_tf = ft.TextField(label="Color Hex", value=filament.color_hex if filament else "#1E88E5", dense=True)
-        notes_tf = ft.TextField(label="Notes", value=filament.notes if filament else "", dense=True)
+        brand_tf = ft.TextField(
+            label="Brand *",
+            value=filament.brand if filament else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        mat_tf = ft.TextField(
+            label="Material Type * (PLA, PETG...)",
+            value=filament.material_type if filament else "PLA",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        name_tf = ft.TextField(
+            label="Variant / Name *",
+            value=filament.name if filament else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        wt_tf = numeric_field(
+            "Spool Weight (g)",
+            filament.spool_weight_grams if filament else 1000.0,
+            suffix_text="g",
+            expand=True,
+        )
+        price_tf = numeric_field(
+            "Spool Price (₹)",
+            filament.spool_price if filament else 1500.0,
+            prefix_text="₹",
+            expand=True,
+        )
+        dens_tf = numeric_field(
+            "Density (g/cm³)",
+            filament.density_g_cm3 if filament else 1.24,
+            expand=True,
+        )
+        nozzle_tf = numeric_field(
+            "Nozzle Temp (°C)",
+            filament.nozzle_temp if filament else 215,
+            suffix_text="°C",
+            expand=True,
+        )
+        bed_tf = numeric_field(
+            "Bed Temp (°C)",
+            filament.bed_temp if filament else 60,
+            suffix_text="°C",
+            expand=True,
+        )
+        color_tf = ft.TextField(
+            label="Color Hex",
+            value=filament.color_hex if filament else "#1E88E5",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        notes_tf = ft.TextField(
+            label="Notes",
+            value=filament.notes if filament else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        default_sw = ft.Switch(
+            label="Set as Default Filament",
+            value=filament.is_default if filament else False,
+        )
+        error_text = ft.Text("", color=ft.Colors.ERROR, size=12, visible=False)
 
         def pick_swatch(hex_code: str) -> None:
             color_tf.value = hex_code
@@ -467,13 +637,21 @@ class ProfilesView:
             spacing=6,
         )
 
+        def close_dialog(_e=None) -> None:
+            self.ctrl.page.pop_dialog()
+            self.ctrl.page.update()
+
         def save(_e=None) -> None:
             if not (brand_tf.value or "").strip() or not (name_tf.value or "").strip():
-                self.ctrl.notify("Brand and Filament Name are required.", error=True)
+                error_text.value = "Brand and Filament Name are required."
+                error_text.visible = True
+                self.ctrl.page.update()
                 return
             wt = safe_float(wt_tf.value, 0.0)
             if wt <= 0:
-                self.ctrl.notify("Spool weight must be > 0 grams.", error=True)
+                error_text.value = "Spool weight must be > 0 grams."
+                error_text.visible = True
+                self.ctrl.page.update()
                 return
             entity = FilamentProfile(
                 id=filament.id if filament else None,
@@ -486,44 +664,60 @@ class ProfilesView:
                 bed_temp=max(0, safe_int(bed_tf.value, 60)),
                 nozzle_temp=max(0, safe_int(nozzle_tf.value, 215)),
                 color_hex=(color_tf.value or "#1E88E5").strip(),
+                is_default=bool(default_sw.value),
                 notes=(notes_tf.value or "").strip(),
             )
             if is_edit:
                 self.ctrl.filaments.update(entity)
-                self.ctrl.notify(f"Updated filament '{entity.brand} {entity.name}'.")
+                msg = f"Updated filament '{entity.brand} {entity.name}'."
             else:
                 self.ctrl.filaments.create(entity)
-                self.ctrl.notify(f"Added filament '{entity.brand} {entity.name}'.")
+                msg = f"Added filament '{entity.brand} {entity.name}'."
             self.ctrl.page.pop_dialog()
             self.ctrl.broadcast_data_changed()
+            if entity.is_default:
+                self.ctrl.on_default_changed("filament")
+            self.ctrl.notify(msg)
 
         dialog = ft.AlertDialog(
             modal=True,
+            scrollable=True,
             title=ft.Text("Edit Filament Profile" if is_edit else "Add Filament Profile", weight=ft.FontWeight.BOLD),
             content=ft.Container(
-                width=460,
+                width=self._dialog_width(),
                 content=ft.Column(
                     [
-                        ft.Row([brand_tf, mat_tf], spacing=10),
-                        name_tf,
-                        ft.Row([wt_tf, price_tf], spacing=10),
-                        ft.Row([dens_tf, nozzle_tf, bed_tf], spacing=10),
-                        color_tf,
+                        self._form_row(brand_tf, mat_tf),
+                        self._form_row(name_tf),
+                        self._form_row(wt_tf, price_tf),
+                        self._form_row(dens_tf, nozzle_tf, bed_tf),
+                        self._form_row(color_tf),
                         swatch_row,
-                        notes_tf,
+                        self._form_row(notes_tf),
+                        default_sw,
+                        error_text,
                     ],
                     tight=True,
-                    spacing=10,
-                    scroll=ft.ScrollMode.AUTO,
+                    spacing=12,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
             ),
             actions=[
-                ft.TextButton(content="Cancel", on_click=lambda _: self.ctrl.page.pop_dialog()),
+                ft.TextButton(content="Cancel", on_click=close_dialog),
                 ft.FilledButton(content="Save Filament", on_click=save),
             ],
+            actions_alignment=ft.MainAxisAlignment.END,
         )
         self.ctrl.page.show_dialog(dialog)
         self.ctrl.page.update()
+
+    def _set_default_filament(self, filament_id: int | None) -> None:
+        if filament_id is None:
+            return
+        self.ctrl.filaments.set_default(filament_id)
+        self.ctrl.broadcast_data_changed()
+        self.ctrl.on_default_changed("filament")
+        self.ctrl.notify("Updated default filament.")
 
     def _duplicate_filament(self, filament_id: int | None) -> None:
         if filament_id is None:
@@ -566,14 +760,8 @@ class ProfilesView:
             )
             title_row: list[ft.Control] = [ft.Text(pr.name, size=15, weight=ft.FontWeight.BOLD)]
             if pr.is_default:
-                title_row.append(
-                    ft.Container(
-                        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
-                        border_radius=ft.BorderRadius.all(12),
-                        bgcolor=ft.Colors.TEAL_700,
-                        content=ft.Text("DEFAULT", size=10, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
-                    )
-                )
+                title_row.append(self._default_badge())
+
             cards.append(
                 ft.Card(
                     elevation=1,
@@ -594,11 +782,10 @@ class ProfilesView:
                                 ),
                                 ft.Row(
                                     [
-                                        ft.IconButton(
-                                            icon=ft.Icons.STAR if pr.is_default else ft.Icons.STAR_BORDER,
-                                            icon_color=ft.Colors.AMBER_600 if pr.is_default else None,
-                                            tooltip="Set as Default Preset",
-                                            on_click=lambda _e, pid=pr.id: self._set_default_preset(pid),
+                                        self._default_action_control(
+                                            pr.is_default,
+                                            "Preset",
+                                            lambda _e, pid=pr.id: self._set_default_preset(pid),
                                         ),
                                         ft.IconButton(
                                             icon=ft.Icons.EDIT_OUTLINED,
@@ -617,10 +804,12 @@ class ProfilesView:
                                             on_click=lambda _e, item=pr: self._confirm_delete_preset(item),
                                         ),
                                     ],
-                                    spacing=2,
+                                    spacing=4,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
                             ],
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=10,
                         ),
                     ),
                 )
@@ -629,28 +818,79 @@ class ProfilesView:
 
     def open_preset_dialog(self, preset: OverheadPreset | None) -> None:
         is_edit = preset is not None
-        name_tf = ft.TextField(label="Preset Name *", value=preset.name if preset else "", dense=True)
-        elec_tf = numeric_field("Electricity Rate (₹/kWh)", preset.electricity_rate_per_kwh if preset else 8.5, prefix_text="₹")
-        soft_tf = numeric_field("Software Overhead (₹/hr)", preset.software_overhead_per_hour if preset else 15.0, prefix_text="₹")
-        labor_tf = numeric_field("Labor / Setup Rate (₹/hr)", preset.labor_rate_per_hour if preset else 250.0, prefix_text="₹")
-        post_tf = numeric_field("Post-Processing Rate (₹/hr)", preset.post_processing_rate_per_hour if preset else 200.0, prefix_text="₹")
-        gst_tf = numeric_field("Default GST Rate (%)", preset.default_gst_rate if preset else 18.0, suffix_text="%")
+        name_tf = ft.TextField(
+            label="Preset Name *",
+            value=preset.name if preset else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
+        elec_tf = numeric_field(
+            "Electricity Rate (₹/kWh)",
+            preset.electricity_rate_per_kwh if preset else 8.5,
+            prefix_text="₹",
+            expand=True,
+        )
+        soft_tf = numeric_field(
+            "Software Overhead (₹/hr)",
+            preset.software_overhead_per_hour if preset else 15.0,
+            prefix_text="₹",
+            expand=True,
+        )
+        labor_tf = numeric_field(
+            "Labor / Setup Rate (₹/hr)",
+            preset.labor_rate_per_hour if preset else 250.0,
+            prefix_text="₹",
+            expand=True,
+        )
+        post_tf = numeric_field(
+            "Post-Processing Rate (₹/hr)",
+            preset.post_processing_rate_per_hour if preset else 200.0,
+            prefix_text="₹",
+            expand=True,
+        )
+        gst_tf = numeric_field(
+            "Default GST Rate (%)",
+            preset.default_gst_rate if preset else 18.0,
+            suffix_text="%",
+            expand=True,
+        )
         gst_type_dd = ft.Dropdown(
             label="Default GST Type",
             value=preset.default_gst_type if preset else GstType.CGST_SGST.value,
             dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
             options=[
                 ft.DropdownOption(key=GstType.CGST_SGST.value, text="CGST + SGST (Intra-State)"),
                 ft.DropdownOption(key=GstType.IGST.value, text="IGST (Inter-State)"),
             ],
         )
-        margin_tf = numeric_field("Default Margin (%)", preset.default_margin_percent if preset else 40.0, suffix_text="%")
-        notes_tf = ft.TextField(label="Notes", value=preset.notes if preset else "", dense=True)
+        margin_tf = numeric_field(
+            "Default Margin (%)",
+            preset.default_margin_percent if preset else 40.0,
+            suffix_text="%",
+            expand=True,
+        )
+        notes_tf = ft.TextField(
+            label="Notes",
+            value=preset.notes if preset else "",
+            dense=True,
+            border_radius=ft.BorderRadius.all(10),
+            expand=True,
+        )
         default_sw = ft.Switch(label="Set as Default Preset", value=preset.is_default if preset else False)
+        error_text = ft.Text("", color=ft.Colors.ERROR, size=12, visible=False)
+
+        def close_dialog(_e=None) -> None:
+            self.ctrl.page.pop_dialog()
+            self.ctrl.page.update()
 
         def save(_e=None) -> None:
             if not (name_tf.value or "").strip():
-                self.ctrl.notify("Preset name is required.", error=True)
+                error_text.value = "Preset name is required."
+                error_text.visible = True
+                self.ctrl.page.update()
                 return
             entity = OverheadPreset(
                 id=preset.id if preset else None,
@@ -667,37 +907,43 @@ class ProfilesView:
             )
             if is_edit:
                 self.ctrl.presets.update(entity)
-                self.ctrl.notify(f"Updated preset '{entity.name}'.")
+                msg = f"Updated preset '{entity.name}'."
             else:
                 self.ctrl.presets.create(entity)
-                self.ctrl.notify(f"Added preset '{entity.name}'.")
+                msg = f"Added preset '{entity.name}'."
             self.ctrl.page.pop_dialog()
             self.ctrl.broadcast_data_changed()
+            if entity.is_default:
+                self.ctrl.on_default_changed("preset")
+            self.ctrl.notify(msg)
 
         dialog = ft.AlertDialog(
             modal=True,
+            scrollable=True,
             title=ft.Text("Edit Overhead Preset" if is_edit else "Add Overhead Preset", weight=ft.FontWeight.BOLD),
             content=ft.Container(
-                width=460,
+                width=self._dialog_width(),
                 content=ft.Column(
                     [
-                        name_tf,
-                        ft.Row([elec_tf, soft_tf], spacing=10),
-                        ft.Row([labor_tf, post_tf], spacing=10),
-                        ft.Row([gst_tf, margin_tf], spacing=10),
-                        gst_type_dd,
-                        notes_tf,
+                        self._form_row(name_tf),
+                        self._form_row(elec_tf, soft_tf),
+                        self._form_row(labor_tf, post_tf),
+                        self._form_row(gst_tf, margin_tf),
+                        self._form_row(gst_type_dd),
+                        self._form_row(notes_tf),
                         default_sw,
+                        error_text,
                     ],
                     tight=True,
-                    spacing=10,
-                    scroll=ft.ScrollMode.AUTO,
+                    spacing=12,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
             ),
             actions=[
-                ft.TextButton(content="Cancel", on_click=lambda _: self.ctrl.page.pop_dialog()),
+                ft.TextButton(content="Cancel", on_click=close_dialog),
                 ft.FilledButton(content="Save Preset", on_click=save),
             ],
+            actions_alignment=ft.MainAxisAlignment.END,
         )
         self.ctrl.page.show_dialog(dialog)
         self.ctrl.page.update()
@@ -707,6 +953,7 @@ class ProfilesView:
             return
         self.ctrl.presets.set_default(preset_id)
         self.ctrl.broadcast_data_changed()
+        self.ctrl.on_default_changed("preset")
         self.ctrl.notify("Updated default overhead preset.")
 
     def _duplicate_preset(self, preset_id: int | None) -> None:

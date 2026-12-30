@@ -194,3 +194,126 @@ def test_calculator_save_reload_charts_and_pdf_export(tmp_path: Path, monkeypatc
     assert ctrl.get_business_profile().company_name == "NextGen 3D Studio"
     assert ctrl.settings.get("software_overhead_per_hour") == "30.00"
     profiles.refresh(update_ui=False)
+
+
+def _iter_controls(control: object):
+    """Yield a control and all descendant controls."""
+    yield control
+    content = getattr(control, "content", None)
+    if content is not None:
+        yield from _iter_controls(content)
+    controls = getattr(control, "controls", None)
+    if isinstance(controls, list):
+        for child in controls:
+            yield from _iter_controls(child)
+
+
+def test_profiles_dialogs_layout_save_and_direct_default_switching(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PRINTQUOTE_DATA_DIR", str(tmp_path))
+    page = _MockPage(width=1280)
+    ctrl = AppController(page)  # type: ignore[arg-type]
+    calc = CalculatorView(ctrl)
+    profiles = ProfilesView(ctrl)
+    ctrl.on_default_changed = calc.apply_default_profile
+    ctrl.on_data_changed.extend(
+        [
+            lambda: calc.refresh_profiles_and_defaults(apply_defaults=False),
+            lambda: profiles.refresh(update_ui=False),
+        ]
+    )
+
+    # 1. Verify all 3 dialogs use AlertDialog(scrollable=True), no inner Column scroll,
+    #    and every input inside horizontal ft.Row has expand=True (prevents right overflow)
+    for open_fn in (
+        lambda: profiles.open_printer_dialog(None),
+        lambda: profiles.open_filament_dialog(None),
+        lambda: profiles.open_preset_dialog(None),
+    ):
+        page.dialogs.clear()
+        open_fn()
+        assert len(page.dialogs) == 1
+        dlg = page.dialogs[-1]
+        assert isinstance(dlg, ft.AlertDialog)
+        assert dlg.scrollable is True
+        inner_col = dlg.content.content
+        assert isinstance(inner_col, ft.Column)
+        assert inner_col.scroll is None
+        for row in inner_col.controls:
+            if isinstance(row, ft.Row):
+                for child in row.controls:
+                    if isinstance(child, (ft.TextField, ft.Dropdown)):
+                        assert child.expand is True
+        # Cancel closes cleanly
+        cancel_btn = dlg.actions[0]
+        cancel_btn.on_click(None)
+        assert len(page.dialogs) == 0
+
+    # 2. Verify Edit Printer dialog Save pops AlertDialog BEFORE showing SnackBar
+    printers = ctrl.printers.list_all()
+    second_printer = next(p for p in printers if not p.is_default)
+    profiles.open_printer_dialog(second_printer)
+    dlg = page.dialogs[-1]
+    save_btn = dlg.actions[1]
+    # Toggle Set as Default Printer inside dialog and save
+    switches = [c for c in _iter_controls(dlg.content) if isinstance(c, ft.Switch)]
+    assert len(switches) == 1
+    switches[0].value = True
+    save_btn.on_click(None)
+    assert all(not isinstance(d, ft.AlertDialog) for d in page.dialogs)
+    assert any(isinstance(d, ft.SnackBar) for d in page.dialogs)
+    assert ctrl.printers.get_default().id == second_printer.id
+    assert calc.printer_dd.value == str(second_printer.id)
+
+    # 3. Verify 1-click "Set Default" button exists on non-default cards across all 3 tabs
+    #    and directly switches defaults + syncs unsaved Calculator job
+    for tab_list in (profiles.printers_list, profiles.filaments_list, profiles.presets_list):
+        set_default_btns = [
+            c
+            for c in _iter_controls(tab_list)
+            if isinstance(c, ft.OutlinedButton) and c.content == "Set Default"
+        ]
+        assert len(set_default_btns) >= 1
+
+    # Click Set Default directly on a non-default filament
+    non_default_filament = next(f for f in ctrl.filaments.list_all() if not f.is_default)
+    profiles._set_default_filament(non_default_filament.id)
+    assert ctrl.filaments.get_default().id == non_default_filament.id
+    assert calc.filament_dd.value == str(non_default_filament.id)
+
+    # Click Set Default directly on a non-default overhead preset
+    non_default_preset = next(pr for pr in ctrl.presets.list_all() if not pr.is_default)
+    profiles._set_default_preset(non_default_preset.id)
+    assert next(pr for pr in ctrl.presets.list_all() if pr.is_default).id == non_default_preset.id
+    assert calc.preset_dd.value == str(non_default_preset.id)
+
+
+def test_no_expanded_child_inside_wrapped_rows_across_all_views(tmp_path: Path, monkeypatch):
+    """Guard against Flutter ParentDataWidget crash (Expanded inside Wrap -> release grey screen)."""
+    monkeypatch.setenv("PRINTQUOTE_DATA_DIR", str(tmp_path))
+    page = _MockPage(width=1280)
+    ctrl = AppController(page)  # type: ignore[arg-type]
+
+    calc = CalculatorView(ctrl)
+    profiles = ProfilesView(ctrl)
+    history = HistoryView(ctrl)
+    settings = SettingsView(ctrl)
+
+    # Save a quote so HistoryView also renders full quote cards
+    saved = calc.save_current_quote()
+    assert saved is not None
+    history.refresh(update_ui=False)
+    assert len(history.quotes_col.controls) == 1
+
+    for view_name, root in [
+        ("CalculatorView", calc.root),
+        ("ProfilesView", profiles.root),
+        ("HistoryView", history.root),
+        ("SettingsView", settings.root),
+    ]:
+        for ctrl_node in _iter_controls(root):
+            if isinstance(ctrl_node, ft.Row) and getattr(ctrl_node, "wrap", False):
+                for child in ctrl_node.controls or []:
+                    assert not getattr(child, "expand", False), (
+                        f"Invalid Flutter layout in {view_name}: "
+                        f"{type(child).__name__} has expand=True inside Row(wrap=True)"
+                    )

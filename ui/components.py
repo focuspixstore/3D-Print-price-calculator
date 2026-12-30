@@ -115,6 +115,7 @@ def numeric_field(
     dense: bool = True,
     decimals: int | None = None,
     read_only: bool = False,
+    expand: bool | int | None = None,
 ) -> ft.TextField:
     """Create a clean numeric TextField compatible with Flet 1.2.1."""
     if decimals is None:
@@ -137,6 +138,8 @@ def numeric_field(
         kwargs["suffix"] = suffix_text
     if col is not None:
         kwargs["col"] = col
+    if expand is not None:
+        kwargs["expand"] = expand
     return ft.TextField(**kwargs)
 
 

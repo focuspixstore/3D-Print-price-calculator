@@ -5,7 +5,7 @@
   #define MyAppName "Print Quote 3D - Price Estimate"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.1"
 #endif
 #ifndef MyAppPublisher
   #define MyAppPublisher "FocusPix"
@@ -39,7 +39,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDistDir}
-OutputBaseFilename=PrintQuote3D-Setup-{#MyAppVersion}-x64
+OutputBaseFilename={#MyAppName}_{#MyAppVersion}_Setup_x64
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}

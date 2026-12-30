@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS filaments (
     bed_temp INTEGER NOT NULL DEFAULT 60,
     nozzle_temp INTEGER NOT NULL DEFAULT 215,
     color_hex TEXT NOT NULL DEFAULT '#1E88E5',
+    is_default INTEGER NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT ''
 );
 
@@ -132,18 +133,18 @@ SEED_PRINTERS = [
 
 SEED_FILAMENTS = [
     # Bambu Lab PLA variants (realistic 1000g INR retail defaults, fully editable)
-    ("Bambu Lab", "PLA", "PLA Basic", 1000.0, 2199.0, 1.24, 55, 220, "#00AE42", "High-speed RFID spool, crisp glossy finish"),
-    ("Bambu Lab", "PLA", "PLA Matte", 1000.0, 2299.0, 1.31, 55, 220, "#37474F", "Low-sheen matte texture that minimizes layer lines"),
-    ("Bambu Lab", "PLA", "PLA Silk", 1000.0, 2699.0, 1.26, 55, 225, "#D4AF37", "Metallic silk sheen for decorative & showcase models"),
-    ("Bambu Lab", "PLA", "PLA Tough", 1000.0, 2599.0, 1.25, 55, 225, "#1565C0", "Enhanced impact strength for mechanical/functional parts"),
+    ("Bambu Lab", "PLA", "PLA Basic", 1000.0, 2199.0, 1.24, 55, 220, "#00AE42", 1, "High-speed RFID spool, crisp glossy finish"),
+    ("Bambu Lab", "PLA", "PLA Matte", 1000.0, 2299.0, 1.31, 55, 220, "#37474F", 0, "Low-sheen matte texture that minimizes layer lines"),
+    ("Bambu Lab", "PLA", "PLA Silk", 1000.0, 2699.0, 1.26, 55, 225, "#D4AF37", 0, "Metallic silk sheen for decorative & showcase models"),
+    ("Bambu Lab", "PLA", "PLA Tough", 1000.0, 2599.0, 1.25, 55, 225, "#1565C0", 0, "Enhanced impact strength for mechanical/functional parts"),
     # Numakers PLA variants
-    ("Numakers", "PLA+", "PLA+", 1000.0, 1399.0, 1.24, 60, 215, "#E53935", "Indian-manufactured high-toughness PLA+"),
-    ("Numakers", "PLA", "PLA Matte", 1000.0, 1549.0, 1.28, 60, 215, "#546E7A", "Smooth architectural matte PLA finish"),
-    ("Numakers", "PLA", "PLA Silk", 1000.0, 1799.0, 1.25, 60, 220, "#AB47BC", "Vibrant silk-luster PLA for display pieces"),
+    ("Numakers", "PLA+", "PLA+", 1000.0, 1399.0, 1.24, 60, 215, "#E53935", 0, "Indian-manufactured high-toughness PLA+"),
+    ("Numakers", "PLA", "PLA Matte", 1000.0, 1549.0, 1.28, 60, 215, "#546E7A", 0, "Smooth architectural matte PLA finish"),
+    ("Numakers", "PLA", "PLA Silk", 1000.0, 1799.0, 1.25, 60, 220, "#AB47BC", 0, "Vibrant silk-luster PLA for display pieces"),
     # Anycubic PLA variants
-    ("Anycubic", "PLA", "PLA Standard", 1000.0, 1349.0, 1.24, 60, 210, "#42A5F5", "Reliable everyday prototyping PLA"),
-    ("Anycubic", "PLA", "PLA Matte", 1000.0, 1599.0, 1.29, 60, 215, "#26A69A", "Frosted matte PLA for clean prototypes"),
-    ("Anycubic", "PLA", "High-Speed PLA", 1000.0, 1699.0, 1.24, 60, 225, "#FF7043", "High-flow formulation tuned for 300-600 mm/s printing"),
+    ("Anycubic", "PLA", "PLA Standard", 1000.0, 1349.0, 1.24, 60, 210, "#42A5F5", 0, "Reliable everyday prototyping PLA"),
+    ("Anycubic", "PLA", "PLA Matte", 1000.0, 1599.0, 1.29, 60, 215, "#26A69A", 0, "Frosted matte PLA for clean prototypes"),
+    ("Anycubic", "PLA", "High-Speed PLA", 1000.0, 1699.0, 1.24, 60, 225, "#FF7043", 0, "High-flow formulation tuned for 300-600 mm/s printing"),
 ]
 
 SEED_PRESETS = [
@@ -259,6 +260,14 @@ class DatabaseManager:
         if "notes" not in printer_cols:
             conn.execute("ALTER TABLE printers ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
 
+        filament_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(filaments)").fetchall()
+        }
+        if "is_default" not in filament_cols:
+            conn.execute(
+                "ALTER TABLE filaments ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0"
+            )
+
         preset_cols = {
             row["name"] for row in conn.execute("PRAGMA table_info(overhead_presets)").fetchall()
         }
@@ -302,11 +311,15 @@ class DatabaseManager:
                 """
                 INSERT INTO filaments (
                     brand, material_type, name, spool_weight_grams, spool_price,
-                    density_g_cm3, bed_temp, nozzle_temp, color_hex, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    density_g_cm3, bed_temp, nozzle_temp, color_hex, is_default, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 SEED_FILAMENTS,
             )
+        elif conn.execute("SELECT COUNT(*) FROM filaments WHERE is_default = 1").fetchone()[0] == 0:
+            first_f = conn.execute("SELECT id FROM filaments ORDER BY id ASC LIMIT 1").fetchone()
+            if first_f is not None:
+                conn.execute("UPDATE filaments SET is_default = 1 WHERE id = ?", (first_f["id"],))
 
         if conn.execute("SELECT COUNT(*) FROM overhead_presets").fetchone()[0] == 0:
             conn.executemany(

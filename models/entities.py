@@ -60,12 +60,14 @@ class FilamentProfile:
     bed_temp: int = 60
     nozzle_temp: int = 215
     color_hex: str = "#1E88E5"
+    is_default: bool = False
     notes: str = ""
     id: int | None = None
 
     @property
     def display_label(self) -> str:
-        return f"{self.brand} — {self.name} ({self.material_type}) • ₹{self.spool_price:,.0f}/{self.spool_weight_grams:.0f}g"
+        prefix = "★ " if self.is_default else ""
+        return f"{prefix}{self.brand} — {self.name} ({self.material_type}) • ₹{self.spool_price:,.0f}/{self.spool_weight_grams:.0f}g"
 
     @property
     def price_per_gram(self) -> float:

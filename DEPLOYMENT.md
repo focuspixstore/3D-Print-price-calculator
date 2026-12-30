@@ -74,9 +74,9 @@ $env:WINDOWS_CERT_THUMBPRINT = "REPLACE_WITH_40_CHAR_SHA1_THUMBPRINT"
 *(Pass `-SkipFletBuild` to re-package or re-sign an existing `build\windows` directory without recompiling Flutter.)*
 
 ### Output Artifacts (`dist\`)
-- `dist\PrintQuote3D-Setup-1.0.0-x64.exe` — Standard Windows Setup wizard (Inno Setup 6)
-- `dist\PrintQuote3D_1.0.0_x64.msix` — MSIX package for Microsoft Store / enterprise sideloading
-- `dist\PrintQuote3D-1.0.0-windows-x64-portable.zip` — Self-contained portable x64 bundle
+- `dist\Print Quote 3D - Price Estimate_1.0.1_Setup_x64.exe` — Standard Windows Setup wizard (Inno Setup 6)
+- `dist\Print Quote 3D - Price Estimate_1.0.1.0_x64.msix` — MSIX package for Microsoft Store / enterprise sideloading
+- `dist\Print Quote 3D - Price Estimate_1.0.1_Portable_x64.zip` — Self-contained portable x64 bundle
 - `build\windows\printquote_3d.exe` — Compiled native desktop executable + Flutter/Python runtime
 
 ### Manual `flet build` + `signtool` Reference
@@ -96,10 +96,10 @@ signtool.exe verify /pa /v "build\windows\printquote_3d.exe"
 `scripts\build_windows.ps1 -BuildMsix` automatically stages `build\windows\*`, `assets\windows\msix\*.png`, and `assets\windows\AppxManifest.xml` (pre-configured for Microsoft Store identity `FocusPix.PrintQuote3D-PriceEstimate` / `CN=6BD80EB5-C61E-4925-87D2-F4DD2A89D41C`, updating `Publisher`, 4-part `Version`, and `Executable`) into `build\msix_stage`, packs via `makeappx.exe`, cleans up the staging directory, and signs the resulting `.msix` when `-SkipSigning` is not set:
 ```powershell
 # Equivalent manual makeappx + signtool commands (from a clean staging folder):
-makeappx.exe pack /d build\msix_stage /p dist\PrintQuote3D_1.0.0_x64.msix /o
+makeappx.exe pack /d build\msix_stage /p "dist\Print Quote 3D - Price Estimate_1.0.1.0_x64.msix" /o
 signtool.exe sign /f "C:\secure\certs\company.pfx" /p "$env:WINDOWS_PFX_PASSWORD" `
   /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-  dist\PrintQuote3D_1.0.0_x64.msix
+  "dist\Print Quote 3D - Price Estimate_1.0.1.0_x64.msix"
 ```
 
 ---

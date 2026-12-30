@@ -106,6 +106,14 @@ class PrinterRepository:
                     printer.id,
                 ),
             )
+            if not printer.is_default:
+                has_default = conn.execute(
+                    "SELECT COUNT(*) FROM printers WHERE is_default = 1"
+                ).fetchone()[0]
+                if has_default == 0:
+                    first = conn.execute("SELECT id FROM printers ORDER BY id ASC LIMIT 1").fetchone()
+                    if first is not None:
+                        conn.execute("UPDATE printers SET is_default = 1 WHERE id = ?", (first["id"],))
             return printer
 
     def set_default(self, printer_id: int) -> None:
@@ -147,6 +155,7 @@ class FilamentRepository:
 
     @staticmethod
     def _row_to_entity(row) -> FilamentProfile:
+        keys = row.keys()
         return FilamentProfile(
             id=int(row["id"]),
             brand=str(row["brand"]),
@@ -158,6 +167,7 @@ class FilamentRepository:
             bed_temp=int(row["bed_temp"]),
             nozzle_temp=int(row["nozzle_temp"]),
             color_hex=str(row["color_hex"]),
+            is_default=bool(row["is_default"]) if "is_default" in keys else False,
             notes=str(row["notes"]),
         )
 
@@ -169,13 +179,13 @@ class FilamentRepository:
                     """
                     SELECT * FROM filaments
                     WHERE brand LIKE ? OR material_type LIKE ? OR name LIKE ? OR notes LIKE ?
-                    ORDER BY brand ASC, material_type ASC, name ASC
+                    ORDER BY is_default DESC, brand ASC, material_type ASC, name ASC
                     """,
                     (term, term, term, term),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM filaments ORDER BY brand ASC, material_type ASC, name ASC"
+                    "SELECT * FROM filaments ORDER BY is_default DESC, brand ASC, material_type ASC, name ASC"
                 ).fetchall()
             return [self._row_to_entity(r) for r in rows]
 
@@ -184,14 +194,25 @@ class FilamentRepository:
             row = conn.execute("SELECT * FROM filaments WHERE id = ?", (filament_id,)).fetchone()
             return self._row_to_entity(row) if row else None
 
+    def get_default(self) -> FilamentProfile | None:
+        filaments = self.list_all()
+        return filaments[0] if filaments else None
+
+    def set_default(self, filament_id: int) -> None:
+        with self.db.connect() as conn:
+            conn.execute("UPDATE filaments SET is_default = 0")
+            conn.execute("UPDATE filaments SET is_default = 1 WHERE id = ?", (filament_id,))
+
     def create(self, filament: FilamentProfile) -> FilamentProfile:
         with self.db.connect() as conn:
+            if filament.is_default:
+                conn.execute("UPDATE filaments SET is_default = 0")
             cur = conn.execute(
                 """
                 INSERT INTO filaments (
                     brand, material_type, name, spool_weight_grams, spool_price,
-                    density_g_cm3, bed_temp, nozzle_temp, color_hex, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    density_g_cm3, bed_temp, nozzle_temp, color_hex, is_default, notes
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     filament.brand.strip(),
@@ -203,6 +224,7 @@ class FilamentRepository:
                     int(filament.bed_temp),
                     int(filament.nozzle_temp),
                     filament.color_hex.strip() or "#1E88E5",
+                    1 if filament.is_default else 0,
                     filament.notes.strip(),
                 ),
             )
@@ -213,12 +235,14 @@ class FilamentRepository:
         if filament.id is None:
             raise ValueError("Cannot update FilamentProfile without id.")
         with self.db.connect() as conn:
+            if filament.is_default:
+                conn.execute("UPDATE filaments SET is_default = 0")
             conn.execute(
                 """
                 UPDATE filaments SET
                     brand = ?, material_type = ?, name = ?, spool_weight_grams = ?,
                     spool_price = ?, density_g_cm3 = ?, bed_temp = ?, nozzle_temp = ?,
-                    color_hex = ?, notes = ?
+                    color_hex = ?, is_default = ?, notes = ?
                 WHERE id = ?
                 """,
                 (
@@ -231,10 +255,19 @@ class FilamentRepository:
                     int(filament.bed_temp),
                     int(filament.nozzle_temp),
                     filament.color_hex.strip() or "#1E88E5",
+                    1 if filament.is_default else 0,
                     filament.notes.strip(),
                     filament.id,
                 ),
             )
+            if not filament.is_default:
+                has_default = conn.execute(
+                    "SELECT COUNT(*) FROM filaments WHERE is_default = 1"
+                ).fetchone()[0]
+                if has_default == 0:
+                    first = conn.execute("SELECT id FROM filaments ORDER BY id ASC LIMIT 1").fetchone()
+                    if first is not None:
+                        conn.execute("UPDATE filaments SET is_default = 1 WHERE id = ?", (first["id"],))
             return filament
 
     def duplicate(self, filament_id: int) -> FilamentProfile:
@@ -251,6 +284,7 @@ class FilamentRepository:
             bed_temp=original.bed_temp,
             nozzle_temp=original.nozzle_temp,
             color_hex=original.color_hex,
+            is_default=False,
             notes=original.notes,
         )
         return self.create(copy)
@@ -258,6 +292,11 @@ class FilamentRepository:
     def delete(self, filament_id: int) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM filaments WHERE id = ?", (filament_id,))
+            remaining = conn.execute(
+                "SELECT id, is_default FROM filaments ORDER BY id ASC"
+            ).fetchall()
+            if remaining and not any(r["is_default"] for r in remaining):
+                conn.execute("UPDATE filaments SET is_default = 1 WHERE id = ?", (remaining[0]["id"],))
 
 
 class PresetRepository:
@@ -355,6 +394,14 @@ class PresetRepository:
                     preset.id,
                 ),
             )
+            if not preset.is_default:
+                has_default = conn.execute(
+                    "SELECT COUNT(*) FROM overhead_presets WHERE is_default = 1"
+                ).fetchone()[0]
+                if has_default == 0:
+                    first = conn.execute("SELECT id FROM overhead_presets ORDER BY id ASC LIMIT 1").fetchone()
+                    if first is not None:
+                        conn.execute("UPDATE overhead_presets SET is_default = 1 WHERE id = ?", (first["id"],))
             return preset
 
     def set_default(self, preset_id: int) -> None:
@@ -383,6 +430,11 @@ class PresetRepository:
     def delete(self, preset_id: int) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM overhead_presets WHERE id = ?", (preset_id,))
+            remaining = conn.execute(
+                "SELECT id, is_default FROM overhead_presets ORDER BY id ASC"
+            ).fetchall()
+            if remaining and not any(r["is_default"] for r in remaining):
+                conn.execute("UPDATE overhead_presets SET is_default = 1 WHERE id = ?", (remaining[0]["id"],))
 
 
 class SettingsRepository:

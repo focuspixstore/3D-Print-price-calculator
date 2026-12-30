@@ -114,9 +114,15 @@ def test_repositories_crud_and_duplicate(tmp_path: Path, monkeypatch):
     )
     dup_f = f_repo.duplicate(created_f.id)
     assert dup_f.name == "PETG Pro (Copy)"
+    assert dup_f.is_default is False
+    f_repo.set_default(created_f.id)
+    assert f_repo.get_by_id(created_f.id).is_default is True
+    assert f_repo.get_default().id == created_f.id
     assert len(f_repo.list_all(search="eSUN")) == 2
+    f_repo.delete(created_f.id)
+    assert f_repo.get_default() is not None and f_repo.get_default().is_default is True
     f_repo.delete(dup_f.id)
-    assert len(f_repo.list_all(search="eSUN")) == 1
+    assert len(f_repo.list_all(search="eSUN")) == 0
 
     # Overhead Preset CRUD + Duplicate
     pr_repo = PresetRepository(db)

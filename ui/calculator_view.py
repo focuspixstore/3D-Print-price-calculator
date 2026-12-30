@@ -918,7 +918,7 @@ class CalculatorView:
         printers = list(self._printers_map.values())
         filaments = list(self._filaments_map.values())
         default_p = next((p for p in printers if p.is_default), printers[0] if printers else None)
-        default_f = filaments[0] if filaments else None
+        default_f = next((f for f in filaments if f.is_default), filaments[0] if filaments else None)
 
         strategy = settings.get("default_pricing_strategy", PricingStrategy.MARGIN.value)
         margin_val = safe_float(settings.get("default_margin_percent", "40.0"), 40.0)
@@ -1010,6 +1010,44 @@ class CalculatorView:
             self._suppress_recalc = False
 
         self.recalculate(update_ui=False)
+
+    def apply_default_profile(self, kind: str) -> None:
+        """Sync the active unsaved Calculator job when the user changes a default profile."""
+        if self.active_quote_id is not None:
+            return
+        self._suppress_recalc = True
+        changed = False
+        try:
+            if kind == "printer":
+                default_p = next((p for p in self._printers_map.values() if p.is_default), None)
+                if default_p is not None and default_p.id is not None:
+                    self.printer_dd.value = str(default_p.id)
+                    self._apply_printer_fields(default_p)
+                    changed = True
+            elif kind == "filament":
+                default_f = next((f for f in self._filaments_map.values() if f.is_default), None)
+                if default_f is not None and default_f.id is not None:
+                    self.filament_dd.value = str(default_f.id)
+                    self._apply_filament_fields(default_f)
+                    changed = True
+            elif kind == "preset":
+                default_pr = next((pr for pr in self._presets_map.values() if pr.is_default), None)
+                if default_pr is not None and default_pr.id is not None:
+                    self.preset_dd.value = str(default_pr.id)
+                    self.electricity_rate_tf.value = f"{default_pr.electricity_rate_per_kwh:g}"
+                    self.software_hr_tf.value = f"{default_pr.software_overhead_per_hour:g}"
+                    self.labor_rate_tf.value = f"{default_pr.labor_rate_per_hour:g}"
+                    self.post_proc_rate_tf.value = f"{default_pr.post_processing_rate_per_hour:g}"
+                    self.gst_rate_tf.value = f"{default_pr.default_gst_rate:g}"
+                    self.gst_type_seg.selected = {default_pr.default_gst_type}
+                    self._current_strategy = PricingStrategy.MARGIN.value
+                    self.strategy_seg.selected = {PricingStrategy.MARGIN.value}
+                    self._sync_profit_bounds(PricingStrategy.MARGIN.value, default_pr.default_margin_percent)
+                    changed = True
+        finally:
+            self._suppress_recalc = False
+        if changed:
+            self.recalculate(update_ui=True)
 
     def _populate_form_from_job(self, job: CalculationInput) -> None:
         self.part_name_tf.value = job.part_name

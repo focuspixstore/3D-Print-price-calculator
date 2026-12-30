@@ -1,6 +1,6 @@
 [project]
 name = "printquote-3d"
-version = "1.0.0"
+version = "1.0.1"
 description = "Cross-platform 3D Print Cost Calculator & Quote Generator with GST support and PDF export"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,7 +30,7 @@ org = "com.focuspix"
 product = "Print Quote 3D - Price Estimate"
 company = "FocusPix"
 copyright = "Copyright (C) 2026 FocusPix"
-build_number = 1
+build_number = 2
 
 [tool.flet.app]
 path = "."

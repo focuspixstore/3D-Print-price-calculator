@@ -29,7 +29,7 @@ class HistoryView:
             label="Status",
             value="All",
             dense=True,
-            width=150,
+            width=175,
             border_radius=ft.BorderRadius.all(10),
             options=[
                 ft.DropdownOption(key="All", text="All Statuses"),
@@ -39,7 +39,7 @@ class HistoryView:
             ],
             on_select=lambda _: self.refresh(),
         )
-        self.summary_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT, expand=True)
+        self.summary_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
         self.quotes_col = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
 
         self.root = ft.Container(
@@ -50,19 +50,27 @@ class HistoryView:
                     ft.Row(
                         [
                             self.summary_text,
-                            ft.OutlinedButton(
-                                content="Export All Excel",
-                                icon=ft.Icons.TABLE_CHART_OUTLINED,
-                                on_click=self._on_export_all_excel,
-                            ),
-                            ft.OutlinedButton(
-                                content="Export All JSON",
-                                icon=ft.Icons.DATA_OBJECT_ROUNDED,
-                                on_click=self._on_export_all_json,
+                            ft.Row(
+                                [
+                                    ft.OutlinedButton(
+                                        content="Export All Excel",
+                                        icon=ft.Icons.TABLE_CHART_OUTLINED,
+                                        on_click=self._on_export_all_excel,
+                                    ),
+                                    ft.OutlinedButton(
+                                        content="Export All JSON",
+                                        icon=ft.Icons.DATA_OBJECT_ROUNDED,
+                                        on_click=self._on_export_all_json,
+                                    ),
+                                ],
+                                spacing=8,
+                                tight=True,
                             ),
                         ],
                         wrap=True,
-                        spacing=8,
+                        spacing=12,
+                        run_spacing=8,
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     self.quotes_col,
@@ -130,7 +138,7 @@ class HistoryView:
         status_dd = ft.Dropdown(
             value=q.status,
             dense=True,
-            width=125,
+            width=135,
             border_radius=ft.BorderRadius.all(8),
             options=[ft.DropdownOption(key=s.value, text=s.value) for s in QuoteStatus],
             on_select=lambda e, qid=q.id: self._on_status_change(qid, e.control.value),
