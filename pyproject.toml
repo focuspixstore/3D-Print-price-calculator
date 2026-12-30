@@ -46,6 +46,7 @@ exclude = [
     "scripts",
     "signing",
     "images and icon",
+    "docs",
     "*.pyc",
     "*.pyo",
 ]

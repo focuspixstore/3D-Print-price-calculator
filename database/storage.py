@@ -7,8 +7,8 @@ from pathlib import Path
 
 from platformdirs import user_data_dir
 
-APP_NAME = "PrintQuote3D"
-APP_AUTHOR = "Precision3DLabs"
+APP_NAME = "Print Quote 3D - Price Estimate"
+APP_AUTHOR = "FocusPix"
 DB_FILENAME = "printquote3d.db"
 
 
