@@ -35,7 +35,7 @@ param(
     [switch]$SkipPortableZip,
     [switch]$SkipFletBuild,
     [string]$TimestampServer = "http://timestamp.digicert.com",
-    [string]$PublisherName = "CN=Precision 3D Labs, O=Precision 3D Labs, C=IN"
+    [string]$PublisherName = "CN=6BD80EB5-C61E-4925-87D2-F4DD2A89D41C"
 )
 
 $ErrorActionPreference = "Stop"

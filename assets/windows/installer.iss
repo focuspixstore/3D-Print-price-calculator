@@ -2,16 +2,16 @@
 ; Compile via scripts/build_windows.ps1 or directly with ISCC.exe
 
 #ifndef MyAppName
-  #define MyAppName "PrintQuote 3D"
+  #define MyAppName "Print Quote 3D - Price Estimate"
 #endif
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
 #ifndef MyAppPublisher
-  #define MyAppPublisher "Precision 3D Labs"
+  #define MyAppPublisher "FocusPix"
 #endif
 #ifndef MyAppURL
-  #define MyAppURL "https://precision3dlabs.in"
+  #define MyAppURL "https://focuspixstore.github.io/3D-Print-price-calculator/"
 #endif
 #ifndef MyAppExeName
   #define MyAppExeName "printquote_3d.exe"

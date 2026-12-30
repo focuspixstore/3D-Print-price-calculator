@@ -6,14 +6,14 @@
   IgnorableNamespaces="uap rescap">
 
   <Identity
-    Name="Precision3DLabs.PrintQuote3D"
-    Publisher="CN=Precision 3D Labs, O=Precision 3D Labs, C=IN"
+    Name="FocusPix.PrintQuote3D-PriceEstimate"
+    Publisher="CN=6BD80EB5-C61E-4925-87D2-F4DD2A89D41C"
     Version="1.0.0.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>PrintQuote 3D</DisplayName>
-    <PublisherDisplayName>Precision 3D Labs</PublisherDisplayName>
+    <DisplayName>Print Quote 3D - Price Estimate</DisplayName>
+    <PublisherDisplayName>FocusPix</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>Cross-platform 3D Print Cost Calculator &amp; GST Quote Generator</Description>
   </Properties>
@@ -35,7 +35,7 @@
       Executable="printquote_3d.exe"
       EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="PrintQuote 3D"
+        DisplayName="Print Quote 3D - Price Estimate"
         Description="Cross-platform 3D Print Cost Calculator &amp; GST Quote Generator"
         BackgroundColor="#0F172A"
         Square150x150Logo="Assets\Square150x150Logo.png"

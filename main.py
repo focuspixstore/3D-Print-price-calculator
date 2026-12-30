@@ -13,7 +13,7 @@ from ui.state import AppController
 
 def build_app(page: ft.Page) -> AppController:
     """Configure page theme, adaptive desktop/mobile navigation, and mount all views."""
-    page.title = "PrintQuote 3D — 3D Print Cost Calculator & Quote Generator"
+    page.title = "Print Quote 3D - Price Estimate"
     if hasattr(page, "window") and page.window is not None:
         page.window.icon = "icon.ico"
     page.padding = 0

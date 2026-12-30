@@ -53,7 +53,7 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 **Option A — Using `.pfx` Certificate (Signed Setup `.exe`, `.msix`, and Portable `.zip`):**
 ```powershell
-$env:WINDOWS_PFX_PATH = "C:\secure\certs\precision3dlabs_codesign.pfx"
+$env:WINDOWS_PFX_PATH = "C:\secure\certs\focuspix_codesign.pfx"
 $env:WINDOWS_PFX_PASSWORD = "REPLACE_WITH_PFX_PASSWORD"
 .\scripts\build_windows.ps1 -BuildInstaller -BuildMsix
 ```
@@ -93,7 +93,7 @@ signtool.exe verify /pa /v "build\windows\printquote_3d.exe"
 ```
 
 ### Packaging `.msix` (Microsoft Store / Enterprise Sideload)
-`scripts\build_windows.ps1 -BuildMsix` automatically stages `build\windows\*`, `assets\windows\msix\*.png`, and `assets\windows\AppxManifest.xml` (updating `Publisher`, 4-part `Version`, and `Executable`) into `build\msix_stage`, packs via `makeappx.exe`, cleans up the staging directory, and signs the resulting `.msix` when `-SkipSigning` is not set:
+`scripts\build_windows.ps1 -BuildMsix` automatically stages `build\windows\*`, `assets\windows\msix\*.png`, and `assets\windows\AppxManifest.xml` (pre-configured for Microsoft Store identity `FocusPix.PrintQuote3D-PriceEstimate` / `CN=6BD80EB5-C61E-4925-87D2-F4DD2A89D41C`, updating `Publisher`, 4-part `Version`, and `Executable`) into `build\msix_stage`, packs via `makeappx.exe`, cleans up the staging directory, and signs the resulting `.msix` when `-SkipSigning` is not set:
 ```powershell
 # Equivalent manual makeappx + signtool commands (from a clean staging folder):
 makeappx.exe pack /d build\msix_stage /p dist\PrintQuote3D_1.0.0_x64.msix /o
@@ -247,7 +247,7 @@ apksigner verify --verbose build/apk/app-release.apk
 ### Prerequisites
 - macOS host with **Xcode 15+** & **CocoaPods**
 - **Apple Developer Program** account
-- App Store Connect App ID & Bundle Identifier registered: `in.precision3dlabs.printquote3d` (configured in `pyproject.toml` `[tool.flet] org`)
+- App Store Connect App ID & Bundle Identifier registered: `com.focuspix.printquote-3d` (configured in `pyproject.toml` `[tool.flet] org`)
 - **Apple Distribution** certificate installed in Keychain
 - **App Store Distribution Provisioning Profile** downloaded from Apple Developer Portal (`~/Library/MobileDevice/Provisioning Profiles/`)
 

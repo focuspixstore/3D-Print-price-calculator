@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
-    { name = "Precision 3D Labs", email = "quotes@precision3dlabs.in" }
+    { name = "FocusPix", email = "focuspixdevsup26@outlook.com" }
 ]
 dependencies = [
     "flet==1.2.1",
@@ -26,10 +26,10 @@ dev = [
 ]
 
 [tool.flet]
-org = "in.precision3dlabs"
-product = "PrintQuote 3D"
-company = "Precision 3D Labs"
-copyright = "Copyright (C) 2026 Precision 3D Labs"
+org = "com.focuspix"
+product = "Print Quote 3D - Price Estimate"
+company = "FocusPix"
+copyright = "Copyright (C) 2026 FocusPix"
 build_number = 1
 
 [tool.flet.app]
@@ -74,7 +74,7 @@ artifact = "printquote_3d"
 entitlements = "assets/macos/entitlements.plist"
 
 [tool.flet.macos.info]
-CFBundleDisplayName = "PrintQuote 3D"
+CFBundleDisplayName = "Print Quote 3D - Price Estimate"
 LSApplicationCategoryType = "public.app-category.business"
 NSHighResolutionCapable = true
 
